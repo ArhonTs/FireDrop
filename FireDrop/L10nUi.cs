@@ -66,7 +66,7 @@ internal static class L10nUi
         new[] { "ui.empty.text", "Отправьте файл с телефона — он появится здесь.", "Send a file from the phone and it will appear here." },
         new[] { "ui.footer.running", "Сервер работает", "Server is running" },
         new[] { "ui.footer.running.format", "Сервер работает · порт {0}", "Server is running · port {0}" },
-        new[] { "ui.version.default", "FireDrop 1.2.3 · только локальная сеть", "FireDrop 1.2.3 · local network only" },
+        new[] { "ui.version.default", "FireDrop 1.2.6 · только локальная сеть", "FireDrop 1.2.6 · local network only" },
         new[] { "ui.version.format", "FireDrop {0} · только локальная сеть", "FireDrop {0} · local network only" },
         new[] { "ui.settings.subtitle", "Имя, папка и параметры сети", "Name, folder and network options" },
         new[] { "ui.close.settings.automation", "Закрыть настройки", "Close settings" },
@@ -106,7 +106,7 @@ internal static class L10nUi
         new[] { "ui.save.automation", "Сохранить настройки", "Save settings" },
         new[] { "ui.action.saving", "Сохранение…", "Saving…" },
         new[] { "ui.status.restarting", "Перезапуск сервера…", "Restarting the server…" },
-        new[] { "ui.about.version", "FireDrop 1.2.3", "FireDrop 1.2.3" },
+        new[] { "ui.about.version", "FireDrop 1.2.6", "FireDrop 1.2.6" },
         new[] { "ui.close.about.automation", "Закрыть страницу приложения", "Close the about page" },
         new[] { "ui.about.what", "Что такое FireDrop", "What is FireDrop" },
         new[] { "ui.about.description", "Быстрый обмен файлами и целыми папками по локальной Wi-Fi сети: с компьютера на телефон, с телефона на компьютер и с телефона на телефон. Работает без интернета, облака и регистрации — достаточно, чтобы устройства были в одной сети.", "Fast transfer of files and whole folders over a local Wi-Fi network: from computer to phone, from phone to computer, and from phone to phone. Works without the internet, cloud or sign-up — the devices only need to be on the same network." },
@@ -115,6 +115,8 @@ internal static class L10nUi
         new[] { "ui.about.points.2", "• Скорость ограничена только вашей Wi-Fi сетью: до 30 MB/s и выше, без облака в пути.", "• Speed is limited only by your Wi-Fi network: up to 30 MB/s and higher, with no cloud in the way." },
         new[] { "ui.about.points.3", "• Подключение — по QR-коду или шестизначному коду; данные не выходят за пределы сети.", "• Connection via a QR code or a six-digit code; the data never leaves the network." },
         new[] { "ui.about.points.4", "• Приём без перезаписи: повторные файлы сохраняются рядом с номером (1), (2)…", "• No overwriting on receive: duplicate files are saved alongside with a number, (1), (2)…" },
+        new[] { "ui.about.points.5", "• История передач сохраняется между запусками: поиск, «Показать в папке», копирование пути.", "• The transfer history survives restarts: search, “Show in folder”, copy the path." },
+        new[] { "ui.about.points.6", "• Раскладка по типам файлов, миниатюры фото, звук о новом файле, отправка текста и перетаскивание.", "• Sorting by file type, photo thumbnails, a sound for new files, text snippets and drag & drop." },
         new[] { "ui.about.feedback.title", "Вопросы или идеи?", "Questions or ideas?" },
         new[] { "ui.about.feedback.text", "Автор приложения — @LoioshS. Напишите в Telegram: приложение локальное, но обратная связь обычно спасает следующий выпуск.", "The app is made by @LoioshS. Write on Telegram: the app is local, but feedback usually saves the next release." },
         new[] { "ui.action.author", "Написать автору · Telegram", "Message the author · Telegram" },
@@ -126,6 +128,11 @@ internal static class L10nUi
         new[] { "ui.section.recipient", "ПОЛУЧАТЕЛЬ", "RECIPIENT" },
         new[] { "ui.recipient.automation", "Адрес получателя", "Recipient address" },
         new[] { "ui.recipient.hint", "IP и порт из QR-кода получателя. Можно вставить код целиком — адрес подставится сам.", "IP and port from the recipient's QR code. You can paste the code whole — the address fills in by itself." },
+        new[] { "ui.favorite.add", "☆ В избранное", "☆ Add to favorites" },
+        new[] { "ui.favorite.added", "★ В избранном", "★ Favorite" },
+        new[] { "ui.favorite.toggle.automation", "Добавить получателя в избранное или удалить", "Add the recipient to favorites or remove it" },
+        new[] { "ui.favorites.title", "ИЗБРАННЫЕ ПОЛУЧАТЕЛИ", "FAVORITE RECIPIENTS" },
+        new[] { "ui.favorite.remove.tooltip", "Удалить из избранного", "Remove from favorites" },
         new[] { "ui.action.find", "Найти рядом", "Find nearby" },
         new[] { "ui.find.automation", "Найти устройства рядом", "Find nearby devices" },
         new[] { "ui.search.searching", "Ищем устройства FireDrop в Wi-Fi сети…", "Looking for FireDrop devices on the Wi-Fi network…" },
@@ -223,6 +230,45 @@ internal static class L10nUi
         new[] { "ui.tray.hint.title", "FireDrop свёрнут", "FireDrop minimized" },
         new[] { "ui.tray.hint.text", "Приём файлов продолжается. Нажмите на значок в трее, чтобы открыть окно.", "Receiving continues. Click the tray icon to open the window." },
         new[] { "ui.tray.file.title", "Файл получен", "File received" },
+
+        // Text snippets in the send panel
+        new[] { "ui.section.text", "ТЕКСТ", "TEXT" },
+        new[] { "ui.action.addtext", "Добавить", "Add" },
+        new[] { "ui.action.paste", "Из буфера", "From clipboard" },
+        new[] { "ui.text.empty", "Введите текст или скопируйте его в буфер обмена", "Type or copy some text first" },
+        new[] { "ui.text.added", "Текст добавлен в очередь", "The text is in the queue" },
+        new[] { "ui.send.fallback.text", "Текст", "Text" },
+        new[] { "ui.toast.drop.added", "Добавлено файлов: {0}", "Added files: {0}" },
+
+        // Transfer history
+        new[] { "ui.history.search", "Поиск по имени или папке", "Search by name or folder" },
+        new[] { "ui.history.search.automation", "Поиск по принятым файлам", "Search received files" },
+        new[] { "ui.history.empty", "По запросу ничего не найдено", "Nothing matches the search" },
+        new[] { "ui.history.clear.confirm", "Убрать все записи из списка? Сами файлы останутся в папке.", "Remove every entry from the list? The files stay in the folder." },
+        new[] { "ui.history.cleared", "История очищена, файлы остались на диске", "History cleared, the files stay on disk" },
+
+        // Row context menu
+        new[] { "ui.menu.open", "Открыть", "Open" },
+        new[] { "ui.menu.reveal", "Показать в папке", "Show in folder" },
+        new[] { "ui.menu.copypath", "Копировать путь", "Copy path" },
+        new[] { "ui.menu.remove", "Убрать из списка", "Remove from list" },
+        new[] { "ui.toast.path.copied", "Путь скопирован", "Path copied" },
+        new[] { "ui.toast.reveal.failed", "Не удалось открыть папку с файлом", "Could not open the containing folder" },
+
+        // Settings: receiving
+        new[] { "ui.section.receive", "ПРИЁМ ФАЙЛОВ", "RECEIVING" },
+        new[] { "ui.sort.label", "Раскладывать по типам файлов", "Sort files into type folders" },
+        new[] { "ui.sort.hint", "Фото, видео, документы и архивы попадут в отдельные папки внутри папки сохранения.", "Photos, videos, documents and archives go into separate folders inside the save folder." },
+        new[] { "ui.sound.label", "Звук при получении файла", "Sound when a file arrives" },
+        new[] { "ui.sound.hint", "Короткий сигнал, если окно свёрнуто или вы заняты другим.", "A short signal when the window is hidden or you are busy." },
+
+        // Folder names for the type sorting
+        new[] { "ui.type.photos", "Фото", "Photos" },
+        new[] { "ui.type.videos", "Видео", "Videos" },
+        new[] { "ui.type.audio", "Музыка", "Audio" },
+        new[] { "ui.type.documents", "Документы", "Documents" },
+        new[] { "ui.type.archives", "Архивы", "Archives" },
+        new[] { "ui.type.apps", "Программы", "Apps" },
     };
 
     internal static string Lookup(string key)

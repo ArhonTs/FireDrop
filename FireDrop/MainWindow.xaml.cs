@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -34,6 +35,9 @@ public partial class MainWindow : Window
     private readonly SemaphoreSlim _serverGate = new(1, 1);
     private readonly ObservableCollection<FileItemViewModel> _files = new();
     private readonly Dictionary<string, FileItemViewModel> _fileIndex = new(StringComparer.Ordinal);
+    private readonly ICollectionView _filesView;
+    private TransferHistory _history;
+    private string _fileFilter = string.Empty;
 
     private readonly DispatcherTimer _statsTimer;
     private readonly DispatcherTimer _activityTimer;
@@ -64,6 +68,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _sendCts;
     private readonly ObservableCollection<SendItemViewModel> _sendQueue = new();
     private readonly ObservableCollection<SendDeviceViewModel> _foundDevices = new();
+    private readonly ObservableCollection<SendDeviceViewModel> _favoriteDevices = new();
     private readonly DispatcherTimer _sendTimer;
     private long _lastSentBytes;
     private long _lastSampleMs;
@@ -131,9 +136,30 @@ public partial class MainWindow : Window
 
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
 
+        // The received-files list is restored from disk so a restart does not look
+        // like the first launch of the app.
+        _history = TransferHistory.Load();
+        _filesView = CollectionViewSource.GetDefaultView(_files);
+        _filesView.Filter = MatchesFilter;
+        _uploads.SortByType = _settings.SortByType;
+        RestoreHistory();
+        FilesList.ItemsSource = _filesView;
+
         UpdateFileChrome();
         UpdateFooter();
         RefreshAddresses();
+    }
+
+    private void RestoreHistory()
+    {
+        // Entries are stored newest first, which is exactly the order of the list.
+        foreach (var entry in _history.Entries)
+        {
+            var item = FileItemViewModel.FromHistory(entry);
+            if (_fileIndex.ContainsKey(item.Id)) continue;
+            _fileIndex[item.Id] = item;
+            _files.Add(item);
+        }
     }
 
     public bool HasTrayIcon => _trayIcon is not null;
@@ -412,6 +438,16 @@ public partial class MainWindow : Window
         item.Complete(info);
         UpdateFileChrome();
 
+        _history.Add(new HistoryEntry(
+            info.FileName,
+            info.FullPath,
+            info.Size,
+            info.CompletedAt ?? DateTime.Now,
+            info.AvgBytesPerSecond));
+
+        if (_settings.PlaySoundOnReceive)
+            PlayReceiveSound();
+
         ShowToast(
             $"{Shorten(info.FileName, 46)} · {FileItemViewModel.FormatBytes(info.Size)} · {FileItemViewModel.FormatSpeed(info.AvgBytesPerSecond)}",
             ToastKind.Success,
@@ -420,6 +456,12 @@ public partial class MainWindow : Window
         if (!IsVisible || WindowState == WindowState.Minimized)
             ShowTrayFileNotification(info);
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool MessageBeep(uint type);
+
+    /// <summary>Short system notification sound; no audio file has to ship with the app.</summary>
+    private static void PlayReceiveSound() => _ = Task.Run(() => MessageBeep(0x00000040));
 
     private void HandleFileFailed(string id, string reason)
     {
@@ -452,9 +494,94 @@ public partial class MainWindow : Window
 
     private void UpdateFileChrome()
     {
-        FilesCountBadge.Text = _files.Count.ToString(CultureInfo.CurrentCulture);
-        EmptyState.Visibility = _files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var visible = _filesView is null ? _files.Count : _filesView.Cast<FileItemViewModel>().Count();
+        FilesCountBadge.Text = visible.ToString(CultureInfo.CurrentCulture);
+
+        var filtering = _fileFilter.Length > 0;
+        EmptyState.Visibility = visible == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyTitleText.Text = L10n.Get(filtering ? "ui.history.empty" : "ui.empty.title");
+        EmptyHintText.Text = L10n.Get(filtering ? "ui.history.search" : "ui.empty.text");
+
         ClearButton.IsEnabled = _files.Any(item => item.IsCompleted || item.IsFailed);
+        ClearSearchButton.Visibility = filtering ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // ===================== Поиск по принятым файлам =====================
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _fileFilter = SearchBox.Text.Trim();
+        SearchPlaceholder.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _filesView.Refresh();
+        UpdateFileChrome();
+    }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        SearchBox.Focus();
+    }
+
+    private bool MatchesFilter(object candidate)
+    {
+        if (_fileFilter.Length == 0) return true;
+        if (candidate is not FileItemViewModel item) return true;
+
+        return item.FileName.Contains(_fileFilter, StringComparison.OrdinalIgnoreCase) ||
+               item.FullPath.Contains(_fileFilter, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void FilesList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (FilesList.SelectedItem is not FileItemViewModel) e.Handled = true;
+    }
+
+    private void MenuOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (FilesList.SelectedItem is not FileItemViewModel item || !item.IsCompleted) return;
+        OpenFile(item);
+    }
+
+    private void MenuReveal_Click(object sender, RoutedEventArgs e)
+    {
+        if (FilesList.SelectedItem is not FileItemViewModel item) return;
+        if (string.IsNullOrEmpty(item.FullPath) || !File.Exists(item.FullPath))
+        {
+            ShowToast(L10n.Get("ui.toast.file.missing"), ToastKind.Error);
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FullPath}\"")
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"Не удалось открыть папку файла {item.FullPath}", ex);
+            ShowToast(L10n.Get("ui.toast.reveal.failed"), ToastKind.Error);
+        }
+    }
+
+    private void MenuCopyPath_Click(object sender, RoutedEventArgs e)
+    {
+        if (FilesList.SelectedItem is not FileItemViewModel item) return;
+        if (string.IsNullOrEmpty(item.FullPath)) return;
+        if (CopyText(item.FullPath))
+            ShowToast(L10n.Get("ui.toast.path.copied"), ToastKind.Success, 2200);
+    }
+
+    private void MenuRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (FilesList.SelectedItem is not FileItemViewModel item) return;
+        if (item.IsActive) return;
+
+        _files.Remove(item);
+        _fileIndex.Remove(item.Id);
+        _history.Remove(item.FullPath);
+        UpdateFileChrome();
     }
 
     private void ClearFiles_Click(object sender, RoutedEventArgs e)
@@ -462,15 +589,29 @@ public partial class MainWindow : Window
         var removable = _files.Where(item => !item.IsActive).ToList();
         if (removable.Count == 0) return;
 
+        // The list is the transfer history now, so clearing it is a real decision.
+        if (removable.Count >= 5)
+        {
+            var answer = MessageBox.Show(
+                L10n.Get("ui.history.clear.confirm"),
+                "FireDrop",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.No);
+
+            if (answer != MessageBoxResult.Yes) return;
+        }
+
         foreach (var item in removable)
         {
             _files.Remove(item);
             _fileIndex.Remove(item.Id);
         }
 
+        _history.Clear();
         FilesList.SelectedItem = null;
         UpdateFileChrome();
-        ShowToast(L10n.Get("ui.toast.history.cleared"), ToastKind.Info, 2000);
+        ShowToast(L10n.Get("ui.history.cleared"), ToastKind.Info, 2600);
     }
 
     private void FilesList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -587,7 +728,7 @@ public partial class MainWindow : Window
         {
             foreach (var address in _addresses)
             {
-                var prefix = address.Ip == _selectedIp ? "✓  " : "     ";
+                var prefix = address.Ip == _selectedIp ? "вњ“  " : "     ";
                 var item = new MenuItem
                 {
                     Header = prefix + address.Display,
@@ -731,6 +872,8 @@ public partial class MainWindow : Window
             : L10n.Get("ui.port.stopped");
         AutostartCheck.IsChecked = _settings.StartWithWindows;
         TrayCheck.IsChecked = _settings.MinimizeToTrayOnClose;
+        SortByTypeCheck.IsChecked = _settings.SortByType;
+        SoundCheck.IsChecked = _settings.PlaySoundOnReceive;
         _languageChoice = _settings.Language;
         UpdateLanguageButtons();
         HideSettingsError();
@@ -908,11 +1051,14 @@ public partial class MainWindow : Window
             _settings.SaveFolder = folder;
             _settings.StartWithWindows = AutostartCheck.IsChecked == true;
             _settings.MinimizeToTrayOnClose = TrayCheck.IsChecked == true;
+            _settings.SortByType = SortByTypeCheck.IsChecked == true;
+            _settings.PlaySoundOnReceive = SoundCheck.IsChecked == true;
             var languageChanged = !string.Equals(_settings.Language, _languageChoice, StringComparison.Ordinal);
             _settings.Language = _languageChoice;
             _settings.Save();
 
             _uploads.SetSaveFolder(folder);
+            _uploads.SortByType = _settings.SortByType;
             FolderPathText.Text = _uploads.SaveFolder;
             FolderPathText.ToolTip = _uploads.SaveFolder;
 
@@ -991,7 +1137,7 @@ public partial class MainWindow : Window
         FooterBar.IsEnabled = false;
 
         AboutVersionText.Text = L10n.S("ui.version.format",
-            Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.1");
+            Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.6");
 
         AboutOverlay.Visibility = Visibility.Visible;
         AboutOverlay.Opacity = 0;
@@ -1135,11 +1281,81 @@ public partial class MainWindow : Window
         OpenSend();
     }
 
+    private void RefreshFavorites()
+    {
+        FavoriteDevicesList.ItemsSource = _favoriteDevices;
+        _favoriteDevices.Clear();
+        var current = NormalizeEndpoint(SendAddressBox.Text);
+        foreach (var favorite in _settings.FavoriteDevices)
+        {
+            var device = new LanDevice(favorite.Name, favorite.Host, favorite.Port, "pc", string.Empty);
+            _favoriteDevices.Add(new SendDeviceViewModel(
+                device, current == favorite.Endpoint, favorite.Endpoint));
+        }
+
+        FavoritesSection.Visibility = _favoriteDevices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateFavoriteToggle();
+    }
+
+    private void UpdateFavoriteToggle()
+    {
+        var endpoint = NormalizeEndpoint(SendAddressBox.Text);
+        var saved = endpoint.Length > 0 && _settings.FavoriteDevices.Any(
+            favorite => string.Equals(favorite.Endpoint, endpoint, StringComparison.OrdinalIgnoreCase));
+        FavoriteToggleButton.Content = L10n.Get(saved ? "ui.favorite.added" : "ui.favorite.add");
+        FavoriteToggleButton.IsEnabled = _sendPhase == SendPhase.Idle && endpoint.Length > 0;
+    }
+
+    private void FavoriteToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sendPhase != SendPhase.Idle) return;
+        var (host, port) = PhoneSender.ParseAddress(SendAddressBox.Text);
+        if (host.Length == 0) return;
+        var endpoint = $"{host}:{port}";
+        var existing = _settings.FavoriteDevices.FirstOrDefault(
+            favorite => string.Equals(favorite.Endpoint, endpoint, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            _settings.FavoriteDevices.Remove(existing);
+        }
+        else
+        {
+            var name = _foundDevices.FirstOrDefault(vm => vm.Device.Endpoint == endpoint)?.Device.Name ?? endpoint;
+            _settings.FavoriteDevices.Insert(0, new FavoriteDevice(name, host, port));
+            if (_settings.FavoriteDevices.Count > 20) _settings.FavoriteDevices.RemoveAt(20);
+        }
+
+        _settings.SaveFavorites();
+        RefreshFavorites();
+    }
+
+    private void FavoriteDevice_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sendPhase != SendPhase.Idle) return;
+        if (sender is not FrameworkElement { DataContext: SendDeviceViewModel selected }) return;
+        SendAddressBox.Text = selected.Device.Endpoint;
+        SendAddressBox.CaretIndex = SendAddressBox.Text.Length;
+        HideSendError();
+        SendPinBox.Focus();
+    }
+
+    private void FavoriteRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sendPhase != SendPhase.Idle) return;
+        if (sender is not FrameworkElement { DataContext: SendDeviceViewModel selected }) return;
+        var existing = _settings.FavoriteDevices.FirstOrDefault(
+            favorite => string.Equals(favorite.Endpoint, selected.Device.Endpoint, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) _settings.FavoriteDevices.Remove(existing);
+        _settings.SaveFavorites();
+        RefreshFavorites();
+    }
+
     private void OpenSend()
     {
         if (_sendVisible) return;
 
         _sendVisible = true;
+        RefreshFavorites();
         _sendReturnFocus = Keyboard.FocusedElement;
         SendFirewallCard.Visibility = Visibility.Collapsed;
 
@@ -1167,6 +1383,7 @@ public partial class MainWindow : Window
             if (SendAddressBox.Text.Length == 0) SendAddressBox.Focus();
             else SendPinBox.Focus();
         }));
+
     }
 
     private void HideSend()
@@ -1238,6 +1455,7 @@ public partial class MainWindow : Window
                 SendDevicesList.Visibility = Visibility.Visible;
                 SendFirewallCard.Visibility = Visibility.Collapsed;
             }
+
         }
         catch (Exception ex)
         {
@@ -1269,6 +1487,8 @@ public partial class MainWindow : Window
         SendPinBox.Focus();
     }
 
+    /// <summary>
+
     private void SendAddressBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         // A pasted QR payload ("firedrop://send?host=…&port=…&pin=…") fills both fields.
@@ -1291,6 +1511,7 @@ public partial class MainWindow : Window
         }
 
         HideSendError();
+        UpdateFavoriteToggle();
     }
 
     private void SendPinBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
@@ -1369,6 +1590,132 @@ public partial class MainWindow : Window
         if (_sendPhase != SendPhase.Idle) return;
         _sendQueue.Clear();
         RefreshSendQueue();
+    }
+
+    // ===================== Текст и перетаскивание =====================
+
+    private void AddText_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sendPhase != SendPhase.Idle) return;
+
+        var text = SendTextBox.Text;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            ShowSendError(L10n.Get("ui.text.empty"));
+            return;
+        }
+
+        if (!EnqueueText(text)) return;
+
+        SendTextBox.Clear();
+        RefreshSendQueue();
+        HideSendError();
+        ShowToast(L10n.Get("ui.text.added"), ToastKind.Success, 1800);
+    }
+
+    private void PasteText_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sendPhase != SendPhase.Idle) return;
+
+        string text;
+        try
+        {
+            text = Clipboard.ContainsText() ? Clipboard.GetText() : string.Empty;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Не удалось прочитать буфер обмена", ex);
+            text = string.Empty;
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            ShowSendError(L10n.Get("ui.text.empty"));
+            return;
+        }
+
+        if (!EnqueueText(text)) return;
+
+        RefreshSendQueue();
+        HideSendError();
+        ShowToast(L10n.Get("ui.text.added"), ToastKind.Success, 1800);
+    }
+
+    /// <summary>
+    /// Turns a text snippet into a small .txt file, because the transfer channel moves
+    /// files: the phone saves it and can open it in any text editor.
+    /// </summary>
+    private bool EnqueueText(string text)
+    {
+        try
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "FireDrop");
+            Directory.CreateDirectory(folder);
+            CleanOldTextFiles(folder);
+
+            var name = $"{L10n.Get("ui.send.fallback.text")} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.txt";
+            var path = Path.Combine(folder, name);
+            File.WriteAllText(path, text, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+            _sendQueue.Add(new SendItemViewModel(path, name, string.Empty));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Не удалось сохранить текст для отправки", ex);
+            ShowSendError(L10n.S("ui.error.pickfiles.format", Shorten(ex.Message, 80)));
+            return false;
+        }
+    }
+
+    private static void CleanOldTextFiles(string folder)
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.txt"))
+            {
+                if (DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < TimeSpan.FromDays(2)) continue;
+                try { File.Delete(file); } catch { }
+            }
+        }
+        catch
+        {
+            // The temp folder is best effort.
+        }
+    }
+
+    private void Window_DragOver(object sender, DragEventArgs e)
+    {
+        var usable = e.Data.GetDataPresent(DataFormats.FileDrop) &&
+                     !_settingsVisible && !_aboutVisible &&
+                     _sendPhase != SendPhase.Sending;
+        e.Effects = usable ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Window_Drop(object sender, DragEventArgs e)
+    {
+        if (_settingsVisible || _aboutVisible) return;
+        if (_sendPhase == SendPhase.Sending) return;
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths || paths.Length == 0) return;
+
+        if (_sendPhase == SendPhase.Done) ResetSendPanel();
+        if (!_sendVisible) OpenSend();
+
+        var added = 0;
+        foreach (var path in paths)
+        {
+            var before = _sendQueue.Count;
+            if (Directory.Exists(path)) EnqueueFolder(path);
+            else EnqueueFile(path);
+            if (_sendQueue.Count > before) added++;
+        }
+
+        RefreshSendQueue();
+        if (added > 0)
+            ShowToast(L10n.S("ui.toast.drop.added", added), ToastKind.Success, 2200);
+
+        e.Handled = true;
     }
 
     private void EnqueueFile(string path)
@@ -1465,13 +1812,14 @@ public partial class MainWindow : Window
             if (SendPinBox.Text.Trim().Length == 0 && link.Pin.Length > 0) SendPinBox.Text = link.Pin;
         }
 
-        var pin = SendPinBox.Text.Trim();
-        if (address.Length == 0 || PhoneSender.ParseAddress(address).Host.Length == 0)
+        var (host, port) = PhoneSender.ParseAddress(address);
+        if (address.Length == 0 || host.Length == 0)
         {
             ShowSendError(L10n.Get("ui.error.recipient.required"));
             return;
         }
 
+        var pin = SendPinBox.Text.Trim();
         if (pin.Length != 6 || pin.Any(ch => !char.IsDigit(ch)))
         {
             ShowSendError(L10n.Get("ui.error.pin.required"));
@@ -1511,17 +1859,18 @@ public partial class MainWindow : Window
 
         try
         {
-            var phoneSender = await Task.Run(() => new PhoneSender(address, pin, items, folders));
+            var transfer = await Task.Run(() => new PhoneSender(address, pin, items, folders));
+
             if (token.IsCancellationRequested)
             {
-                phoneSender.Dispose();
+                transfer.Dispose();
                 return;
             }
 
-            _sender = phoneSender;
+            _sender = transfer;
             foreach (var (vm, item) in queued) vm.Bind(item);
 
-            _ = Task.Run(() => phoneSender.RunAsync(token));
+            _ = Task.Run(() => transfer.RunAsync(token));
             _lastSentBytes = 0;
             _lastSampleMs = 0;
             _sendTimer.Start();
@@ -1671,9 +2020,13 @@ public partial class MainWindow : Window
         SendAddressBox.IsEnabled = enabled;
         SendPinBox.IsEnabled = enabled;
         FindDevicesButton.IsEnabled = enabled;
+        UpdateFavoriteToggle();
         PickSendFilesButton.IsEnabled = enabled;
         PickSendFolderButton.IsEnabled = enabled;
         SendClearButton.IsEnabled = enabled && _sendQueue.Count > 0;
+        SendTextBox.IsEnabled = enabled;
+        SendTextButton.IsEnabled = enabled;
+        PasteTextButton.IsEnabled = enabled;
     }
 
     private void ShowSendError(string message)

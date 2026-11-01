@@ -41,6 +41,55 @@ public static class Program
             return list.Count > 0 ? 0 : 3;
         }
 
+        if (args.Length >= 1 && args[0] == "receive-test")
+        {
+            var target = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "receive-test"));
+            var manager = new UploadManager(target);
+            try
+            {
+                var info = manager.Create("test.bin", 3, null, "local", "folder");
+                using (var body = new MemoryStream(new byte[] { 1, 2, 3 }))
+                    manager.WriteChunkAsync(info.Id, 0, 3, body, CancellationToken.None).GetAwaiter().GetResult();
+                var done = manager.CompleteAsync(info.Id).GetAwaiter().GetResult();
+                Console.WriteLine($"RECEIVE_OK {done.FullPath}");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex);
+                return 1;
+            }
+            finally
+            {
+                manager.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+        }
+
+        if (args.Length >= 1 && args[0] == "history-test")
+        {
+            var path = Path.GetFullPath("history-test.bin");
+            var history = TransferHistory.Load();
+            history.Clear();
+            history.Add(new HistoryEntry("history-test.bin", path, 3, DateTime.Now, 1));
+            history.Remove(path);
+            var remaining = TransferHistory.Load().Count;
+            Console.WriteLine($"HISTORY_REMAINING={remaining}");
+            return remaining == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "favorite-test")
+        {
+            var settings = AppSettings.Load();
+            settings.FavoriteDevices.Insert(0, new FavoriteDevice("test", "127.0.0.1", 47820));
+            settings.SaveFavorites();
+            var path = Path.Combine(AppPaths.DataDirectory, "settings.json");
+            Console.WriteLine($"SETTINGS {path}");
+            Console.WriteLine(File.ReadAllText(path));
+            settings.FavoriteDevices.RemoveAll(item => item.Name == "test");
+            settings.SaveFavorites();
+            return 0;
+        }
+
         if (args.Length < 3)
         {
             Console.Error.WriteLine("usage: SenderHarness <ip:port> <pin> <sourcePath>");

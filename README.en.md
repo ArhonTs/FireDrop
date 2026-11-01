@@ -12,8 +12,13 @@ The app UI and the web page come in Russian and English. They follow the system 
 - Files and **entire folders** with the nested directory structure preserved; tens of MB/s — limited only by Wi-Fi.
 - Connections via **QR code** (address + token) or a **six-digit PIN** with limited attempts.
 - Device discovery over UDP; receiving happens in a foreground service with a persistent notification.
+- **Favorite recipients** on Windows and Android: reuse a saved address quickly while entering a fresh PIN for every transfer.
 - Incoming files are never overwritten: `name (1).ext`, `name (2).ext`…
 - Phone ↔ phone and phone ↔ computer, all direct over Wi-Fi.
+- **Transfer history** that survives restarts, with search by name or folder and a right-click menu (Open, Show in folder, Copy path).
+- **Sorting by type**: photos, videos, music, documents, archives and apps go into their own folders inside the save folder.
+- **Thumbnails** of received photos right in the list, plus a short sound and a tray balloon for every new file.
+- **Text snippets** from the clipboard and **drag & drop** of files or folders straight into the window.
 
 ## What ships in a release
 
@@ -122,7 +127,7 @@ The zxing 3.5.3 library (Apache-2.0) is not stored in the repository — the jar
 
 The repository is under the **GNU GPL v3** (see `LICENSE`). The only third-party dependency is ZXing (Apache-2.0).
 
-F-Droid builds the app itself from the open source code and signs it with its own key. Metadata: `metadata/ru.firedrop.app.yml` (copy into the `metadata/` folder of your `fdroiddata` checkout and open a merge request against [fdroiddata](https://gitlab.com/fdroid/fdroiddata)). New versions are picked up by tags `v1.2.4`, `v1.2.5`… Release notes live in `Android/fastlane/metadata/android/*/changelogs/<versionCode>.txt`.
+F-Droid builds the app itself from the open source code and signs it with its own key. Metadata: `metadata/ru.firedrop.app.yml` (copy into the `metadata/` folder of your `fdroiddata` checkout and open a merge request against [fdroiddata](https://gitlab.com/fdroid/fdroiddata)). New versions are picked up by tags `v1.2.5`, `v1.2.6`… Release notes live in `Android/fastlane/metadata/android/*/changelogs/<versionCode>.txt`.
 
 **Note**: the F-Droid APK is signed with their key, the APK from this repository with your `firedrop.jks`; they do not install over each other — delete the app first when switching. Users of the F-Droid catalog get regular updates instead.
 
@@ -137,4 +142,4 @@ F-Droid builds the app itself from the open source code and signs it with its ow
 
 ---
 
-Version 1.2.4 · FireDrop · 2026
+Version 1.2.6 · FireDrop · 2026

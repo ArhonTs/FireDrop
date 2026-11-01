@@ -68,13 +68,22 @@ public sealed class PhoneSender : IDisposable
 
     private HttpClient? _http;
     private volatile string _cookie = "";
+    private volatile bool _cancelled;
+    private volatile bool _finished;
+    private volatile string _fatalError = "";
+    private volatile string _deviceName = "";
 
-    public volatile bool Cancelled;
-    public volatile bool Finished;
-    public volatile string FatalError = "";
-    public volatile string DeviceName = "";
-    public long StartedAt;
-    public long FinishedAt;
+    public bool Cancelled => _cancelled;
+    public bool Finished => _finished;
+    public string FatalError => _fatalError;
+    public string DeviceName
+    {
+        get => _deviceName;
+        private set => _deviceName = value;
+    }
+
+    public long StartedAt { get; private set; }
+    public long FinishedAt { get; private set; }
     public volatile int ChunkSize = 8 * 1024 * 1024;
     public volatile int ParallelStreams = 6;
 
@@ -232,7 +241,7 @@ public sealed class PhoneSender : IDisposable
 
     public void Cancel()
     {
-        Cancelled = true;
+        _cancelled = true;
         foreach (var item in _items)
         {
             if (item.State == FileQueued) item.State = FileCancelled;
@@ -290,12 +299,12 @@ public sealed class PhoneSender : IDisposable
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            Cancelled = true;
+            _cancelled = true;
         }
         catch (Exception ex)
         {
             ok = false;
-            FatalError = Describe(ex);
+            _fatalError = Describe(ex);
         }
         finally
         {
@@ -303,23 +312,23 @@ public sealed class PhoneSender : IDisposable
             {
                 if (item.State is FileQueued or FileRunning)
                 {
-                    item.State = Cancelled ? FileCancelled : FileError;
+                    item.State = _cancelled ? FileCancelled : FileError;
                     if (item.State == FileError && item.Error.Length == 0)
-                        item.Error = FatalError.Length > 0 ? FatalError : L10n.Get("core.send.interrupted");
+                        item.Error = _fatalError.Length > 0 ? _fatalError : L10n.Get("core.send.interrupted");
                 }
             }
 
-            if (Cancelled)
+            if (_cancelled)
             {
-                FatalError = L10n.Get("core.upload.cancelled");
+                _fatalError = L10n.Get("core.upload.cancelled");
             }
-            else if (FatalError.Length == 0 && FailedCount > 0)
+            else if (_fatalError.Length == 0 && FailedCount > 0)
             {
-                FatalError = L10n.S("core.send.failedcount", FailedCount);
+                _fatalError = L10n.S("core.send.failedcount", FailedCount);
             }
 
             FinishedAt = Environment.TickCount64;
-            Finished = true;
+            _finished = true;
             _http?.Dispose();
             _http = null;
         }
@@ -476,46 +485,62 @@ public sealed class PhoneSender : IDisposable
         var chunk = ChunkSize;
         var chunks = (size + chunk - 1) / chunk;
         var workers = Math.Max(1, Math.Min(streams, (int)chunks));
-        var next = 0;
+        long next = 0;
         var gate = new object();
         Exception? failure = null;
 
-        var tasks = Enumerable.Range(0, workers).Select(_ => Task.Run(async () =>
+        async Task WorkerAsync()
         {
-            while (true)
+            byte[]? buffer = null;
+            try
             {
-                if (cancellation.IsCancellationRequested) return;
-                bool failed;
-                lock (gate) failed = failure != null;
-                if (failed) return;
+                // One random-access stream and one buffer serve every chunk on this worker.
+                using var stream = new FileStream(item.FullPath, FileMode.Open, FileAccess.Read,
+                    FileShare.Read, CopyBufferSize, FileOptions.Asynchronous | FileOptions.RandomAccess);
+                buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(chunk);
 
-                int index;
-                lock (gate)
+                while (true)
                 {
-                    if (next >= chunks) return;
-                    index = next++;
-                }
+                    if (cancellation.IsCancellationRequested) return;
+                    bool failed;
+                    lock (gate) failed = failure != null;
+                    if (failed) return;
 
-                var offset = (long)index * chunk;
-                var length = (int)Math.Min(chunk, size - offset);
-                try
-                {
-                    await PutChunkAsync(item, offset, length, cancellation);
-                }
-                catch (Exception ex)
-                {
-                    lock (gate) failure ??= ex;
-                    return;
+                    long index;
+                    lock (gate)
+                    {
+                        if (next >= chunks) return;
+                        index = next++;
+                    }
+
+                    var offset = index * chunk;
+                    var length = (int)Math.Min(chunk, size - offset);
+                    await PutChunkAsync(item, stream, buffer, offset, length, cancellation);
                 }
             }
-        })).ToArray();
+            catch (Exception ex)
+            {
+                lock (gate) failure ??= ex;
+            }
+            finally
+            {
+                if (buffer is not null) System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
 
+        var tasks = Enumerable.Range(0, workers).Select(_ => WorkerAsync()).ToArray();
         await Task.WhenAll(tasks);
         if (failure != null) throw failure;
         cancellation.ThrowIfCancellationRequested();
     }
 
-    private async Task PutChunkAsync(Item item, long offset, int length, CancellationToken outer)
+    private async Task PutChunkAsync(
+        Item item,
+        FileStream stream,
+        byte[] buffer,
+        long offset,
+        int length,
+        CancellationToken outer)
     {
         Exception? last = null;
         for (var attempt = 1; attempt <= 3; attempt++)
@@ -525,7 +550,7 @@ public sealed class PhoneSender : IDisposable
 
             try
             {
-                await PutChunkOnceAsync(item, offset, length, outer);
+                await PutChunkOnceAsync(item, stream, buffer, offset, length, outer);
                 return;
             }
             catch (ProtocolError error) when (error.Status is 400 or 404 or 410 or 507)
@@ -548,7 +573,13 @@ public sealed class PhoneSender : IDisposable
         throw last ?? new ProtocolError(0, L10n.Get("core.send.chunkfailed"));
     }
 
-    private async Task PutChunkOnceAsync(Item item, long offset, int length, CancellationToken outer)
+    private async Task PutChunkOnceAsync(
+        Item item,
+        FileStream stream,
+        byte[] buffer,
+        long offset,
+        int length,
+        CancellationToken outer)
     {
         var http = _http ?? throw new InvalidOperationException(L10n.Get("core.send.connectionclosed"));
         using var timeout = TimeoutToken(outer, 20_000, 150_000);
@@ -556,23 +587,19 @@ public sealed class PhoneSender : IDisposable
             new Uri(BaseAddress(), $"/api/uploads/{item.UploadId}/chunk?offset={offset}"));
         if (_cookie.Length > 0) request.Headers.TryAddWithoutValidation("Cookie", _cookie);
 
-        // The chunk travels as one byte[] of the exact advertized length, so the
-        // request framing can never disagree with the declared Content-Length.
-        var bytes = new byte[length];
         var total = 0;
         try
         {
-            using (var stream = new FileStream(item.FullPath, FileMode.Open, FileAccess.Read,
-                FileShare.Read, CopyBufferSize, FileOptions.Asynchronous))
+            while (total < length)
             {
-                stream.Seek(offset, SeekOrigin.Begin);
-                while (total < length)
-                {
-                    var read = await stream.ReadAsync(bytes.AsMemory(total, length - total), outer);
-                    if (read <= 0)
-                        throw new ProtocolError(0, L10n.S("core.send.filechanged", item.Name));
-                    total += read;
-                }
+                var read = await RandomAccess.ReadAsync(
+                    stream.SafeFileHandle,
+                    buffer.AsMemory(total, length - total),
+                    offset + total,
+                    outer);
+                if (read <= 0)
+                    throw new ProtocolError(0, L10n.S("core.send.filechanged", item.Name));
+                total += read;
             }
         }
         catch (Exception error) when (error is not OperationCanceledException &&
@@ -582,7 +609,9 @@ public sealed class PhoneSender : IDisposable
             throw new OperationCanceledException(outer);
         }
 
-        using var content = new ByteArrayContent(bytes);
+        // The memory content exposes exactly the advertised chunk length while the
+        // oversized rented array remains reusable for the next request.
+        using var content = new ReadOnlyMemoryContent(buffer.AsMemory(0, length));
         content.Headers.TryAddWithoutValidation("Content-Type", "application/octet-stream");
         request.Content = content;
 

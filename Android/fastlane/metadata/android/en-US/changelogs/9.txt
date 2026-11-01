@@ -1,0 +1,3 @@
+Added favorite recipients for quickly reusing a device address.
+Fixed the received-files empty state and made single-entry history removal persistent.
+Receive PINs are not stored in favorites.

@@ -1,4 +1,4 @@
-# Release smoke test for FireDrop 1.2.5.
+# Release smoke test for FireDrop 1.2.6.
 # Starts the published EXE, reads the PIN from the UI automation tree, then exercises
 # the real HTTP API and UDP discovery. ASCII-only source: Cyrillic test names are
 # built from code points so Windows PowerShell 5.1 cannot mangle them.
@@ -21,8 +21,19 @@ function Check([string]$Name, [bool]$Ok, [string]$Detail = "") {
 function Post-Json([string]$Uri, $Payload) {
     $json = $Payload | ConvertTo-Json -Compress
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
-    Invoke-RestMethod -Method Post -Uri $Uri -Body $bytes `
-        -ContentType "application/json; charset=utf-8" -WebSession $script:session -TimeoutSec 30
+    try {
+        Invoke-RestMethod -Method Post -Uri $Uri -Body $bytes `
+            -ContentType "application/json; charset=utf-8" -WebSession $script:session -TimeoutSec 30
+    } catch {
+        $response = $_.Exception.Response
+        if ($null -ne $response) {
+            $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+            $body = $reader.ReadToEnd()
+            $reader.Dispose()
+            Write-Host "HTTP error body: $body"
+        }
+        throw
+    }
 }
 
 function Put-Bytes([string]$Uri, [byte[]]$Bytes) {
@@ -62,12 +73,22 @@ try {
     Get-Process FireDrop -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Milliseconds 500
 
-    $settings = Get-Content (Join-Path $env:APPDATA "FireDrop\settings.json") -Raw | ConvertFrom-Json
-    $save = $settings.saveFolder
-    $port = [int]$settings.port
+    $originalAppData = $env:APPDATA
+    $testRoot = Join-Path $PSScriptRoot "runtime-release"
+    Remove-Item $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+    $env:APPDATA = Join-Path $testRoot "Roaming"
+    $settingsDir = Join-Path $testRoot "Data"
+    $env:FIREDROP_DATA_DIR = $settingsDir
+    $save = Join-Path $testRoot "Downloads\FireDrop"
+    New-Item -ItemType Directory -Force -Path $settingsDir,$save | Out-Null
+    @{ saveFolder = $save; port = 47820; deviceName = "FireDrop-test"; language = "ru" } |
+        ConvertTo-Json | Set-Content (Join-Path $settingsDir "settings.json") -Encoding UTF8
+    $port = 47820
     $base = "http://127.0.0.1:$port"
 
-    $proc = Start-Process -FilePath $Exe -PassThru
+    $proc = Start-Process -FilePath $Exe -PassThru `
+        -RedirectStandardOutput (Join-Path $PSScriptRoot "release-smoke.stdout.log") `
+        -RedirectStandardError (Join-Path $PSScriptRoot "release-smoke.stderr.log")
     Check "Release EXE starts" ($null -ne $proc) "pid $($proc.Id)"
 
     $healthy = $false
@@ -82,7 +103,7 @@ try {
         }
     }
     Check "HTTP server responds" $healthy
-    Check "Reported version is 1.2.5" ($healthy -and $health.version -eq "1.2.5") "version=$($health.version)"
+    Check "Reported version is 1.2.6" ($healthy -and $health.version -eq "1.2.6") "version=$($health.version)"
 
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
@@ -213,6 +234,7 @@ try {
             }
         }
     }
+    $env:APPDATA = $originalAppData
 }
 
 $failed = @($results | Where-Object { -not $_.Ok }).Count

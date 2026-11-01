@@ -11,6 +11,7 @@ namespace FireDrop.Core;
 /// Sends the same UDP broadcast probe the Android app sends and collects replies from
 /// FireDrop receivers (phones and PCs) on the local network.
 /// </summary>
+/// <summary>A found FireDrop receiver in the LAN.</summary>
 public sealed record LanDevice(string Name, string Host, int Port, string Kind, string Version)
 {
     public string KindText => Kind == "phone" ? L10n.Get("core.device.kind.phone") : L10n.Get("core.device.kind.pc");

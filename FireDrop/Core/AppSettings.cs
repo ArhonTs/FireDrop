@@ -24,6 +24,15 @@ public sealed class AppSettings
     // "auto" (system language), "ru" or "en".
     public string Language { get; set; } = "auto";
 
+    /// <summary>Put received files into type folders (Photos, Videos, Documents…).</summary>
+    public bool SortByType { get; set; }
+
+    /// <summary>Play a short system sound when a file arrives.</summary>
+    public bool PlaySoundOnReceive { get; set; } = true;
+
+    /// <summary>Remembered recipients; receive PINs are intentionally never stored here.</summary>
+    public List<FavoriteDevice> FavoriteDevices { get; set; } = new();
+
     private static string SettingsPath => Path.Combine(AppPaths.DataDirectory, "settings.json");
 
     public static AppSettings Load()
@@ -53,6 +62,20 @@ public sealed class AppSettings
         if (settings.Language is not ("auto" or "ru" or "en"))
             settings.Language = "auto";
 
+        settings.FavoriteDevices = (settings.FavoriteDevices ?? new List<FavoriteDevice>())
+            .Where(favorite => favorite is not null &&
+                               !string.IsNullOrWhiteSpace(favorite.Host) &&
+                               favorite.Port is >= 1024 and <= 65535)
+            .Select(favorite => favorite with
+            {
+                Name = string.IsNullOrWhiteSpace(favorite.Name) ? favorite.Host : favorite.Name.Trim(),
+                Host = favorite.Host.Trim(),
+            })
+            .GroupBy(favorite => favorite.Endpoint, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .Take(20)
+            .ToList();
+
         try { Directory.CreateDirectory(settings.SaveFolder); }
         catch { settings.SaveFolder = AppPaths.DataDirectory; }
 
@@ -60,6 +83,15 @@ public sealed class AppSettings
     }
 
     public void Save()
+    {
+        Persist();
+        ApplyStartupSetting();
+    }
+
+    public void SaveFavorites() => Persist();
+
+    /// <summary>Writes settings.json without touching system state (autostart registry).</summary>
+    private void Persist()
     {
         try
         {
@@ -70,8 +102,6 @@ public sealed class AppSettings
         {
             AppLog.Error("Не удалось сохранить настройки", ex);
         }
-
-        ApplyStartupSetting();
     }
 
     private static string DefaultSaveFolder()

@@ -1,4 +1,4 @@
-﻿# Builds FireDrop.apk with the Android SDK command line tools only (no Gradle, no AndroidX).
+# Builds FireDrop.apk with the Android SDK command line tools only (no Gradle, no AndroidX).
 # Usage:
 #   .\build.ps1 -Sdk "C:\Android\sdk" -Jdk "C:\Java\jdk17" -Version 1.2.1
 # Defaults point at the toolchain prepared on this machine.
@@ -8,8 +8,8 @@ param(
     [string]$Jdk = $env:JAVA_HOME,
     [string]$BuildTools = "34.0.0",
     [string]$Platform = "android-34",
-    [string]$Version = "1.2.5",
-    [int]$VersionCode = 8,
+    [string]$Version = "1.2.6",
+    [int]$VersionCode = 9,
     [string]$OutDir = ""
 )
 

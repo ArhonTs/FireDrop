@@ -49,7 +49,10 @@ public static class AppPaths
     {
         get
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FireDrop");
+            var overrideDirectory = Environment.GetEnvironmentVariable("FIREDROP_DATA_DIR");
+            var dir = string.IsNullOrWhiteSpace(overrideDirectory)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FireDrop")
+                : Path.GetFullPath(overrideDirectory);
             Directory.CreateDirectory(dir);
             return dir;
         }

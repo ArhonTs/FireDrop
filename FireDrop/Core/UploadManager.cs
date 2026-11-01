@@ -54,6 +54,13 @@ public sealed class UploadManager : IAsyncDisposable
         lock (_gate) _saveFolder = full;
     }
 
+    /// <summary>
+    /// When on, received files are placed in a subfolder named after their type
+    /// (Photos, Videos, Documents…). Files that arrive inside a sent folder keep the
+    /// sender's own structure.
+    /// </summary>
+    public bool SortByType { get; set; }
+
     public UploadManagerSnapshot GetSnapshot()
     {
         UploadSession[] sessions;
@@ -85,6 +92,15 @@ public sealed class UploadManager : IAsyncDisposable
 
         var safeName = SanitizeFileName(originalName);
         var directories = SanitizeRelativePath(relativePath);
+
+        // A single file goes into its type folder; a sent folder keeps its own structure.
+        if (SortByType && directories.Length == 0)
+        {
+            var categoryFolder = FileCategories.FolderName(FileCategories.Detect(safeName));
+            if (!string.IsNullOrEmpty(categoryFolder))
+                directories = new[] { categoryFolder };
+        }
+
         var displayName = BuildDisplayName(directories, safeName);
         var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         var tempPath = Path.Combine(_partialDirectory, id + ".part");
@@ -139,7 +155,7 @@ public sealed class UploadManager : IAsyncDisposable
             lock (_gate) _reservedPaths.Remove(finalPath);
             TryDelete(tempPath);
             AppLog.Error($"Не удалось создать приёмник файла {displayName}", ex);
-            throw new UploadException(500, L10n.Get("core.upload.create.failed"));
+            throw new UploadException(500, L10n.Get("core.upload.create.failed"), ex);
         }
     }
 
@@ -703,6 +719,7 @@ public sealed class UploadManager : IAsyncDisposable
             LastActivityUtc = StartedAt;
         }
 
+
         public string Id { get; }
         public string OriginalName { get; }
         public string SafeName { get; }
@@ -747,6 +764,7 @@ public sealed class UploadManager : IAsyncDisposable
     {
         private readonly object _gate = new();
         private readonly Queue<(long Ticks, long Total)> _samples = new();
+        private (long Ticks, long Total) _lastSample;
         private long _lastUpdateTicks;
 
         public void SetTotal(long total)
@@ -754,7 +772,9 @@ public sealed class UploadManager : IAsyncDisposable
             lock (_gate)
             {
                 var now = Stopwatch.GetTimestamp();
-                _samples.Enqueue((now, total));
+                var sample = (now, total);
+                _samples.Enqueue(sample);
+                _lastSample = sample;
                 _lastUpdateTicks = now;
                 while (_samples.Count > 2 &&
                        Stopwatch.GetElapsedTime(_samples.Peek().Ticks, now) > TimeSpan.FromSeconds(3))
@@ -772,7 +792,7 @@ public sealed class UploadManager : IAsyncDisposable
                     return 0;
 
                 var first = _samples.Peek();
-                var last = _samples.Last();
+                var last = _lastSample;
                 var seconds = Stopwatch.GetElapsedTime(first.Ticks, last.Ticks).TotalSeconds;
                 return seconds < 0.05 ? 0 : (last.Total - first.Total) / seconds;
             }

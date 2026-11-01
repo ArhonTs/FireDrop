@@ -32,7 +32,8 @@ public sealed class UploadException : Exception
 {
     public int StatusCode { get; }
 
-    public UploadException(int statusCode, string message) : base(message)
+    public UploadException(int statusCode, string message, Exception? innerException = null)
+        : base(message, innerException)
     {
         StatusCode = statusCode;
     }

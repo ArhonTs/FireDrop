@@ -42,6 +42,9 @@ public final class SendActivity extends Activity {
     private EditText hostInput;
     private EditText pinInput;
     private TextView discoverButton;
+    private TextView favoriteToggle;
+    private TextView favoritesTitle;
+    private LinearLayout favoriteList;
     private LinearLayout deviceList;
     private TextView devicesHint;
     private LinearLayout previewList;
@@ -167,6 +170,12 @@ public final class SendActivity extends Activity {
         devicesHint.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
         card.addView(devicesHint);
 
+        favoritesTitle = Ui.text(this, L10n.s("send.favorites"), 14, Ui.TEXT, true);
+        favoritesTitle.setPadding(0, 0, 0, Ui.dp(this, 4));
+        card.addView(favoritesTitle);
+        favoriteList = Ui.column(this);
+        card.addView(favoriteList);
+
         discoverButton = Ui.button(this, L10n.s("send.find"), false);
         discoverButton.setOnClickListener(v -> discover());
         card.addView(discoverButton);
@@ -199,9 +208,17 @@ public final class SendActivity extends Activity {
             public void afterTextChanged(android.text.Editable s) {
                 // A token from one receiver must never be sent to another one.
                 token = "";
+                updateFavoriteButton();
             }
         });
         card.addView(hostInput);
+
+        favoriteToggle = Ui.button(this, L10n.s("send.favorite.add"), false);
+        LinearLayout.LayoutParams favoriteParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        favoriteParams.topMargin = Ui.dp(this, 10);
+        card.addView(favoriteToggle, favoriteParams);
+        favoriteToggle.setOnClickListener(v -> toggleFavorite());
 
         Ui.gap(this, card, 10);
 
@@ -223,7 +240,98 @@ public final class SendActivity extends Activity {
         scan.setOnClickListener(v -> scanQr());
         card.addView(scan);
 
+        showFavorites();
+        updateFavoriteButton();
         return card;
+    }
+
+    private String[] parseTarget() {
+        String value = hostInput.getText().toString().trim();
+        if (value.isEmpty()) return null;
+        if (value.toLowerCase(Locale.US).startsWith("http://")) value = value.substring(7);
+        else if (value.toLowerCase(Locale.US).startsWith("https://")) value = value.substring(8);
+        int slash = value.indexOf('/');
+        if (slash >= 0) value = value.substring(0, slash);
+        int port = 47820;
+        int colon = value.lastIndexOf(':');
+        if (colon > 0 && colon < value.length() - 1) {
+            String portPart = value.substring(colon + 1);
+            if (portPart.matches("\\d{2,5}")) {
+                try {
+                    int parsed = Integer.parseInt(portPart);
+                    if (parsed >= 1024 && parsed <= 65535) port = parsed;
+                } catch (NumberFormatException ignored) {
+                }
+                value = value.substring(0, colon);
+            }
+        }
+        return value.trim().isEmpty() ? null : new String[]{value.trim(), String.valueOf(port)};
+    }
+
+    private FavoriteDevice currentFavorite() {
+        String[] target = parseTarget();
+        if (target == null) return null;
+        int port = Integer.parseInt(target[1]);
+        for (FavoriteDevice favorite : prefs.favoriteDevices()) {
+            if (favorite.host.equalsIgnoreCase(target[0]) && favorite.port == port) return favorite;
+        }
+        return null;
+    }
+
+    private void updateFavoriteButton() {
+        if (favoriteToggle == null) return;
+        boolean valid = parseTarget() != null;
+        favoriteToggle.setEnabled(valid);
+        favoriteToggle.setAlpha(valid ? 1f : 0.5f);
+        favoriteToggle.setText(L10n.s(currentFavorite() == null
+                ? "send.favorite.add" : "send.favorite.remove"));
+    }
+
+    private void toggleFavorite() {
+        String[] target = parseTarget();
+        if (target == null) return;
+        int port = Integer.parseInt(target[1]);
+        boolean added = prefs.toggleFavorite(target[0] + ":" + port, target[0], port);
+        showFavorites();
+        updateFavoriteButton();
+        toast(L10n.s(added ? "send.favorite.saved" : "send.favorite.deleted"));
+    }
+
+    private void showFavorites() {
+        List<FavoriteDevice> favorites = prefs.favoriteDevices();
+        favoriteList.removeAllViews();
+        favoritesTitle.setVisibility(favorites.isEmpty() ? View.GONE : View.VISIBLE);
+        for (FavoriteDevice favorite : favorites) {
+            LinearLayout row = Ui.row(this);
+            row.setPadding(0, 0, 0, Ui.dp(this, 8));
+
+            LinearLayout choose = Ui.column(this);
+            choose.setClickable(true);
+            choose.setFocusable(true);
+            choose.setBackground(Ui.roundRect(Ui.SURFACE_HI, 14, Ui.BORDER, this));
+            choose.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+            choose.setOnClickListener(v -> {
+                hostInput.setText(favorite.endpoint());
+                pinInput.requestFocus();
+            });
+            choose.addView(Ui.text(this, "★ " + favorite.name, 14, Ui.TEXT, true));
+            choose.addView(Ui.text(this, favorite.endpoint(), 12, Ui.MUTED, false));
+            LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            chooseParams.rightMargin = Ui.dp(this, 8);
+            row.addView(choose, chooseParams);
+
+            TextView remove = Ui.button(this, "✕", false);
+            remove.setContentDescription(L10n.s("send.favorite.delete"));
+            remove.setOnClickListener(v -> {
+                prefs.removeFavorite(favorite.host, favorite.port);
+                showFavorites();
+                updateFavoriteButton();
+                toast(L10n.s("send.favorite.deleted"));
+            });
+            row.addView(remove);
+            favoriteList.addView(row);
+        }
     }
 
     private View sourceCard() {

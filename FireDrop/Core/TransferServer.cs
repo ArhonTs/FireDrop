@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -55,7 +55,7 @@ public sealed class TransferServer
     }
 
     public static string Version =>
-        Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.3";
+        Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.6";
 
     public event Action? ClientActivity;
 

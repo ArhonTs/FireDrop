@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using FireDrop.Core;
 
 namespace FireDrop.ViewModels;
@@ -49,6 +51,7 @@ public sealed class FileItemViewModel : INotifyPropertyChanged
     private bool _isActive = true;
     private bool _isCompleted;
     private bool _isFailed;
+    private ImageSource? _thumbnail;
 
     public FileItemViewModel(TransferInfo info)
     {
@@ -75,6 +78,24 @@ public sealed class FileItemViewModel : INotifyPropertyChanged
             null))
     {
         ApplyProgress(info);
+    }
+
+    /// <summary>Rebuilds a row of the received-files list from the saved history.</summary>
+    public static FileItemViewModel FromHistory(HistoryEntry entry)
+    {
+        var info = new TransferInfo(
+            "h:" + entry.FullPath.GetHashCode().ToString("x"),
+            entry.FileName,
+            entry.FullPath,
+            entry.Size,
+            entry.CompletedAt,
+            entry.CompletedAt,
+            entry.Speed,
+            null);
+
+        var item = new FileItemViewModel(info);
+        item.Complete(info);
+        return item;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -111,6 +132,55 @@ public sealed class FileItemViewModel : INotifyPropertyChanged
     public string ProgressText => $"{_progress:0}%";
     public string Tooltip => string.IsNullOrWhiteSpace(_fullPath) ? FileName : _fullPath;
     public string AutomationName => $"{FileName}, {SizeText}, {StatusText}";
+
+    /// <summary>Small preview of a received image; null until it is decoded.</summary>
+    public ImageSource? Thumbnail
+    {
+        get => _thumbnail;
+        private set
+        {
+            if (ReferenceEquals(_thumbnail, value)) return;
+            _thumbnail = value;
+            Notify(nameof(Thumbnail));
+            Notify(nameof(ThumbnailVisibility));
+            Notify(nameof(IconVisibility));
+        }
+    }
+
+    public Visibility ThumbnailVisibility => _thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility IconVisibility => _thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Decodes a small preview in the background so a folder of photos stays responsive.</summary>
+    public void LoadThumbnail()
+    {
+        if (_thumbnail is not null) return;
+        if (string.IsNullOrEmpty(_fullPath) || !File.Exists(_fullPath)) return;
+        if (!FileCategories.IsImage(_fileName)) return;
+
+        var path = _fullPath;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+                image.DecodePixelWidth = 96;
+                image.UriSource = new Uri(path, UriKind.Absolute);
+                image.EndInit();
+                image.Freeze();
+
+                // The property is bound from the UI, but WPF marshals property change
+                // notifications for frozen images fine; setting it from the pool is safe.
+                Thumbnail = image;
+            }
+            catch
+            {
+                // A broken or unsupported image simply keeps the letter icon.
+            }
+        });
+    }
 
     public void ApplyProgress(ActiveTransferInfo info)
     {
@@ -157,6 +227,8 @@ public sealed class FileItemViewModel : INotifyPropertyChanged
         Notify(nameof(ProgressBrush));
         Notify(nameof(TimeText));
         Notify(nameof(Tooltip));
+
+        LoadThumbnail();
     }
 
     public void Fail(string reason)

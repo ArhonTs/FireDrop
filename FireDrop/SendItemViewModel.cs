@@ -146,12 +146,12 @@ public sealed class SendItemViewModel : INotifyPropertyChanged
 /// <summary>A found FireDrop receiver in the LAN.</summary>
 public sealed class SendDeviceViewModel
 {
-    public SendDeviceViewModel(LanDevice device, bool selected)
+    public SendDeviceViewModel(LanDevice device, bool selected, string? subtitle = null)
     {
         Device = device;
         Selected = selected;
         Name = device.Name;
-        EndpointLabel = $"{device.Endpoint} · {device.KindText}";
+        EndpointLabel = subtitle ?? $"{device.Endpoint} · {device.KindText}";
         SelectName = L10n.S("ui.device.select.format", device.Name, device.Endpoint);
     }
 

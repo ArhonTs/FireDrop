@@ -37,6 +37,12 @@ final class L10nS {
                     "Enter the code shown on the computer screen"},
             {"send.kind.phone", "телефон", "phone"},
             {"send.kind.pc", "ПК", "PC"},
+            {"send.favorites", "Избранные получатели", "Favorite recipients"},
+            {"send.favorite.add", "☆ В избранное", "☆ Add to favorites"},
+            {"send.favorite.remove", "★ В избранном", "★ Favorite"},
+            {"send.favorite.delete", "Удалить из избранного", "Remove from favorites"},
+            {"send.favorite.saved", "Получатель добавлен в избранное", "Recipient added to favorites"},
+            {"send.favorite.deleted", "Получатель удалён из избранного", "Recipient removed from favorites"},
 
             // SendActivity: source card.
             {"send.source.title", "Что отправить", "What to send"},
