@@ -36,14 +36,14 @@ RepoType: git
 Repo: https://github.com/ArhonTs/FireDrop.git
 
 Builds:
-- versionName: '1.2.5'
-  versionCode: 8
-  commit: c872cf5cdecbcbd107505165320c1125e56511b9
+- versionName: '1.2.6'
+  versionCode: 9
+  commit: 33733d32c6d1fafae5e3c6eee3c1a6a043474ee8
   output: Android/build/FireDrop-unsigned.apk
   build: |-
     bash Android/fdroid-build.sh
 
 AutoUpdateMode: Version v%v
 UpdateCheckMode: Tags ^v[\d.]+$
-CurrentVersion: 1.2.5
-CurrentVersionCode: 8
+CurrentVersion: 1.2.6
+CurrentVersionCode: 9
