@@ -25,10 +25,6 @@ public final class Http {
         return "http://" + host + ":" + port;
     }
 
-    public String cookie() {
-        return cookie;
-    }
-
     public void setCookie(String name, String value) {
         cookie = name + "=" + value;
     }
@@ -112,11 +108,11 @@ public final class Http {
     /** PUT with a fixed content length, so no request body is buffered in memory. */
     public int put(String path, int length, BodyWriter writer, int connectMs, int readMs) throws IOException {
         HttpURLConnection connection = open("PUT", path, connectMs, readMs);
+        boolean reused = false;
         try {
             connection.setDoOutput(true);
             connection.setFixedLengthStreamingMode(length);
             connection.setRequestProperty("Content-Type", "application/octet-stream");
-            connection.setRequestProperty("Connection", "keep-alive");
             try (OutputStream out = connection.getOutputStream()) {
                 writer.write(out);
                 out.flush();
@@ -135,9 +131,12 @@ public final class Http {
                 }
                 throw new HttpError(status, message);
             }
+            // The response was fully consumed, so HttpURLConnection can reuse the
+            // socket for the next chunk; only a failed request needs a hard close.
+            reused = true;
             return status;
         } finally {
-            connection.disconnect();
+            if (!reused) connection.disconnect();
         }
     }
 

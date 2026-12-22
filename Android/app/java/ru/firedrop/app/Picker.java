@@ -19,12 +19,6 @@ public final class Picker {
         public final List<UploadTask.Item> items = new ArrayList<>();
         public final List<String> folders = new ArrayList<>();
         public int skipped;
-
-        public long totalBytes() {
-            long total = 0;
-            for (UploadTask.Item item : items) total += Math.max(0, item.size);
-            return total;
-        }
     }
 
     private Picker() {

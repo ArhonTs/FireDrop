@@ -21,10 +21,8 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.BitSet;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -46,6 +44,10 @@ public final class ReceiverServer {
     public static final int PARALLEL_CHUNKS = 6;
     private static final long MIN_FREE_SPACE = 64L * 1024 * 1024;
     private static final int MAX_CONNECTIONS = 12;
+    // Keeps "size + MIN_FREE_SPACE" far away from long overflow on a bogus declared size.
+    private static final long MAX_UPLOAD_SIZE = 1024L * 1024 * 1024 * 1024;
+    // A session whose sender vanished without DELETE is evicted after this idle time.
+    private static final long SESSION_IDLE_MS = 30 * 60 * 1000L;
 
     public interface Listener {
         /** Called from a worker thread whenever progress or state changes. */
@@ -70,6 +72,8 @@ public final class ReceiverServer {
         public volatile boolean completed;
         /** True while the finished temp file is being published to MediaStore. */
         public volatile boolean publishing;
+        /** Last time a chunk arrived; drives stale-session eviction. */
+        public volatile long lastChunkAt;
 
         FileChannel channel;
 
@@ -81,6 +85,7 @@ public final class ReceiverServer {
             this.lastModified = lastModified;
             this.temp = temp;
             this.expectedChunks = size == 0 ? 0 : (int) ((size + CHUNK_SIZE - 1) / CHUNK_SIZE);
+            this.lastChunkAt = System.currentTimeMillis();
             this.received = new BitSet(expectedChunks);
             this.startedAt = System.currentTimeMillis();
         }
@@ -107,7 +112,6 @@ public final class ReceiverServer {
     private volatile DiscoveryResponder discovery;
     private final AtomicLong completedBytes = new AtomicLong();
     private final AtomicInteger completedCount = new AtomicInteger();
-    private volatile long lastActivity;
     private volatile long lastNotify;
 
     public final String token;
@@ -144,10 +148,6 @@ public final class ReceiverServer {
 
     public int completedCount() {
         return completedCount.get();
-    }
-
-    public long lastActivity() {
-        return lastActivity;
     }
 
     public List<Session> activeSessions() {
@@ -298,7 +298,6 @@ public final class ReceiverServer {
             }
 
             Map<String, String> params = parseQuery(query);
-            lastActivity = System.currentTimeMillis();
 
             try {
                 route(method, path, params, headers, contentLength, in, out);
@@ -327,6 +326,7 @@ public final class ReceiverServer {
         }
 
         if (path.equals("/api/info") && method.equals("GET")) {
+            sweepStaleSessions();
             JSONObject json = new JSONObject();
             json.put("deviceName", deviceName);
             json.put("hostName", deviceName);
@@ -391,8 +391,12 @@ public final class ReceiverServer {
         String key = ip == null ? "lan" : ip;
 
         synchronized (joinFailures) {
+            long now = System.currentTimeMillis();
+            // Entries older than the window can no longer lock anyone out; drop them
+            // instead of letting the map grow for the life of the receiver.
+            joinFailures.values().removeIf(state -> now - state[1] >= 120_000);
             long[] state = joinFailures.get(key);
-            if (state != null && state[0] >= 8 && System.currentTimeMillis() - state[1] < 120_000) {
+            if (state != null && state[0] >= 8 && now - state[1] < 120_000) {
                 throw new UploadError(429, L10n.s("rserver.error.rate_limited"));
             }
         }
@@ -434,6 +438,7 @@ public final class ReceiverServer {
     }
 
     private void handleCreate(JSONObject json, OutputStream out) throws Exception {
+        sweepStaleSessions();
         String name = json.optString("name", "file");
         if (name == null || name.isEmpty() || "null".equals(name)) name = "file";
         long size = json.optLong("size", -1);
@@ -441,7 +446,7 @@ public final class ReceiverServer {
         String relativePath = json.optString("relativePath", "");
         if (relativePath == null || "null".equals(relativePath)) relativePath = "";
 
-        if (size < 0) throw new UploadError(400, L10n.s("rserver.error.bad_size"));
+        if (size < 0 || size > MAX_UPLOAD_SIZE) throw new UploadError(400, L10n.s("rserver.error.bad_size"));
         if (store.freeBytes() < size + MIN_FREE_SPACE) {
             throw new UploadError(507, L10n.s("rserver.error.no_space"));
         }
@@ -460,7 +465,19 @@ public final class ReceiverServer {
         raf.setLength(size);
         FileChannel channel = raf.getChannel();
 
-        Session session = new Session(id, safe, Store.directoryOf(safe), size, lastModified, temp);
+        Session session;
+        try {
+            session = new Session(id, safe, Store.directoryOf(safe), size, lastModified, temp);
+        } catch (Exception error) {
+            // Never leak the pre-created temp file when a session cannot be built.
+            try {
+                channel.close();
+            } catch (Exception ignored) {
+            }
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
+            throw error;
+        }
         session.channel = channel;
         synchronized (session) {
             sessions.put(id, session);
@@ -526,6 +543,7 @@ public final class ReceiverServer {
                 session.received.set(index);
                 session.receivedBytes.addAndGet(expected);
             }
+            session.lastChunkAt = System.currentTimeMillis();
         }
         notifyChanged(false);
         respond(out, 200, "{\"ok\":true}");
@@ -638,6 +656,20 @@ public final class ReceiverServer {
         //noinspection ResultOfMethodCallIgnored
         session.temp.delete();
         notifyChanged(true);
+    }
+
+    /**
+     * Drops sessions whose sender disappeared without a DELETE (closed tab, dead Wi-Fi):
+     * they would otherwise hold a file handle and a .part file until the receiver restarts.
+     */
+    private void sweepStaleSessions() {
+        long now = System.currentTimeMillis();
+        for (Session session : sessions.values()) {
+            if (session.aborted || session.completed || session.publishing) continue;
+            if (now - session.lastChunkAt < SESSION_IDLE_MS) continue;
+            sessions.remove(session.id);
+            abortSession(session);
+        }
     }
 
     // ------------------------------------------------------------- helpers
@@ -834,10 +866,6 @@ public final class ReceiverServer {
 
     public String address() {
         return Net.primaryIp();
-    }
-
-    public String timestamp() {
-        return new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
     }
 
     static final class UploadError extends Exception {

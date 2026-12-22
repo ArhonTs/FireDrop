@@ -28,7 +28,6 @@ public final class ReceiverService extends Service {
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private long lastNotificationUpdate;
-    private int lastCount = -1;
 
     public static boolean isRunning() {
         return active && server != null && server.isRunning();
@@ -194,7 +193,6 @@ public final class ReceiverService extends Service {
                 text = L10n.s("svc.waiting");
             }
         }
-        lastCount = current == null ? -1 : current.completedCount();
 
         Notification.Builder builder;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

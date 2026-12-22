@@ -5,37 +5,29 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FireDrop.Core;
+using FireDrop.Controls;
 
 namespace FireDrop.ViewModels;
 
 public sealed class FileItemViewModel : INotifyPropertyChanged
 {
-    private static readonly Brush ImageBg = Frozen(Color.FromArgb(30, 52, 211, 153));
-    private static readonly Brush ImageFg = Frozen(Color.FromRgb(110, 231, 183));
-    private static readonly Brush VideoBg = Frozen(Color.FromArgb(30, 167, 139, 250));
-    private static readonly Brush VideoFg = Frozen(Color.FromRgb(196, 181, 253));
-    private static readonly Brush AudioBg = Frozen(Color.FromArgb(30, 244, 114, 182));
-    private static readonly Brush AudioFg = Frozen(Color.FromRgb(249, 168, 212));
-    private static readonly Brush ArchiveBg = Frozen(Color.FromArgb(30, 251, 191, 36));
-    private static readonly Brush ArchiveFg = Frozen(Color.FromRgb(252, 211, 77));
-    private static readonly Brush DocBg = Frozen(Color.FromArgb(30, 96, 165, 250));
-    private static readonly Brush DocFg = Frozen(Color.FromRgb(147, 197, 253));
-    private static readonly Brush OtherBg = Frozen(Color.FromArgb(30, 148, 163, 184));
-    private static readonly Brush OtherFg = Frozen(Color.FromRgb(203, 213, 225));
-    private static readonly Brush AccentBrush = Frozen(Color.FromRgb(34, 211, 238));
-    private static readonly Brush SuccessBrush = Frozen(Color.FromRgb(52, 211, 153));
-    private static readonly Brush DangerBrush = Frozen(Color.FromRgb(251, 113, 133));
-
-    private static readonly string[] ImageExtensions =
-        { "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "svg", "tif", "tiff", "avif", "raw", "dng" };
-    private static readonly string[] VideoExtensions =
-        { "mp4", "mov", "mkv", "avi", "webm", "m4v", "3gp", "mts", "m2ts" };
-    private static readonly string[] AudioExtensions =
-        { "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma" };
-    private static readonly string[] ArchiveExtensions =
-        { "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "dmg" };
-    private static readonly string[] DocExtensions =
-        { "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "csv", "epub", "md" };
+    private static readonly Brush ImageBg = BrushFactory.Frozen(Color.FromArgb(30, 52, 211, 153));
+    private static readonly Brush ImageFg = BrushFactory.Frozen(Color.FromRgb(110, 231, 183));
+    private static readonly Brush VideoBg = BrushFactory.Frozen(Color.FromArgb(30, 167, 139, 250));
+    private static readonly Brush VideoFg = BrushFactory.Frozen(Color.FromRgb(196, 181, 253));
+    private static readonly Brush AudioBg = BrushFactory.Frozen(Color.FromArgb(30, 244, 114, 182));
+    private static readonly Brush AudioFg = BrushFactory.Frozen(Color.FromRgb(249, 168, 212));
+    private static readonly Brush ArchiveBg = BrushFactory.Frozen(Color.FromArgb(30, 251, 191, 36));
+    private static readonly Brush ArchiveFg = BrushFactory.Frozen(Color.FromRgb(252, 211, 77));
+    private static readonly Brush DocBg = BrushFactory.Frozen(Color.FromArgb(30, 96, 165, 250));
+    private static readonly Brush DocFg = BrushFactory.Frozen(Color.FromRgb(147, 197, 253));
+    private static readonly Brush OtherBg = BrushFactory.Frozen(Color.FromArgb(30, 148, 163, 184));
+    private static readonly Brush OtherFg = BrushFactory.Frozen(Color.FromRgb(203, 213, 225));
+    private static readonly Brush AppBg = BrushFactory.Frozen(Color.FromArgb(30, 45, 212, 191));
+    private static readonly Brush AppFg = BrushFactory.Frozen(Color.FromRgb(94, 234, 212));
+    private static readonly Brush AccentBrush = BrushFactory.Frozen(Color.FromRgb(34, 211, 238));
+    private static readonly Brush SuccessBrush = BrushFactory.Frozen(Color.FromRgb(52, 211, 153));
+    private static readonly Brush DangerBrush = BrushFactory.Frozen(Color.FromRgb(251, 113, 133));
 
     private readonly long _size;
     private string _fileName;
@@ -120,7 +112,7 @@ public sealed class FileItemViewModel : INotifyPropertyChanged
         private set => SetField(ref _fullPath, value);
     }
 
-    public string SizeText => FormatBytes(_size);
+    public string SizeText => UploadManager.FormatBytes(_size);
     public string ExtensionText => _extensionText;
     public Brush IconBackground => _iconBackground;
     public Brush IconForeground => _iconForeground;
@@ -255,36 +247,17 @@ public sealed class FileItemViewModel : INotifyPropertyChanged
             ? "FILE"
             : extension[..Math.Min(4, extension.Length)].ToUpperInvariant();
 
-        if (ImageExtensions.Contains(extension))
+        // One category source for the icon and for the "sort by type" folder.
+        (_iconBackground, _iconForeground) = FileCategories.Detect(_fileName) switch
         {
-            _iconBackground = ImageBg;
-            _iconForeground = ImageFg;
-        }
-        else if (VideoExtensions.Contains(extension))
-        {
-            _iconBackground = VideoBg;
-            _iconForeground = VideoFg;
-        }
-        else if (AudioExtensions.Contains(extension))
-        {
-            _iconBackground = AudioBg;
-            _iconForeground = AudioFg;
-        }
-        else if (ArchiveExtensions.Contains(extension))
-        {
-            _iconBackground = ArchiveBg;
-            _iconForeground = ArchiveFg;
-        }
-        else if (DocExtensions.Contains(extension))
-        {
-            _iconBackground = DocBg;
-            _iconForeground = DocFg;
-        }
-        else
-        {
-            _iconBackground = OtherBg;
-            _iconForeground = OtherFg;
-        }
+            FileCategory.Photos => (ImageBg, ImageFg),
+            FileCategory.Videos => (VideoBg, VideoFg),
+            FileCategory.Audio => (AudioBg, AudioFg),
+            FileCategory.Documents => (DocBg, DocFg),
+            FileCategory.Archives => (ArchiveBg, ArchiveFg),
+            FileCategory.Apps => (AppBg, AppFg),
+            _ => (OtherBg, OtherFg),
+        };
 
         Notify(nameof(ExtensionText));
         Notify(nameof(IconBackground));
@@ -294,21 +267,6 @@ public sealed class FileItemViewModel : INotifyPropertyChanged
         Notify(nameof(AutomationName));
     }
 
-    public static string FormatBytes(long bytes)
-    {
-        string[] units = { "Б", "КБ", "МБ", "ГБ", "ТБ" };
-        double value = bytes;
-        var unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
-        {
-            value /= 1024;
-            unit++;
-        }
-
-        var text = unit == 0 ? $"{value:0}" : $"{value:0.#}";
-        return $"{text} {units[unit]}";
-    }
-
     public static string FormatSpeed(double bytesPerSecond)
     {
         if (bytesPerSecond <= 0) return "0 МБ/с";
@@ -316,13 +274,6 @@ public sealed class FileItemViewModel : INotifyPropertyChanged
         if (mb >= 1024) return $"{mb / 1024:0.0} ГБ/с";
         if (mb >= 1) return $"{mb:0.0} МБ/с";
         return $"{bytesPerSecond / 1024:0} КБ/с";
-    }
-
-    private static Brush Frozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     private void SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)

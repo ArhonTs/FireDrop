@@ -33,11 +33,22 @@ public static class FirewallHelper
     /// </summary>
     public static async Task<Status> CheckAsync(int tcpPort)
     {
+        var psExe = ExePath.Replace("'", "''");
+        // A rule only counts as "allowed" when it is enabled and points at the exe that
+        // is actually running and the current port; a rule left over from an older
+        // folder must not mask the "new path has no rule" state the README warns about.
         var script =
             "$ErrorActionPreference='SilentlyContinue'; " +
-            "$tcp = Get-NetFirewallRule -DisplayName '" + TcpRule + "' | Select-Object -First 1; " +
-            "$udp = Get-NetFirewallRule -DisplayName '" + UdpRule + "' | Select-Object -First 1; " +
-            "if ($tcp -and $udp) { 'allowed' } else { 'missing' }";
+            "$exe = '" + psExe + "'; " +
+            "function Test-Rule($name, $port) { " +
+            "foreach ($rule in Get-NetFirewallRule -DisplayName $name) { " +
+            "$app = (Get-NetFirewallApplicationFilter -Association $rule).Program; " +
+            "$local = (Get-NetFirewallPortFilter -Association $rule).LocalPort; " +
+            "if ($rule.Enabled -and $app -and $local -and " +
+            "$app.TrimEnd('\\') -ieq $exe.TrimEnd('\\') -and $local -eq $port) { return $true } } " +
+            "return $false }; " +
+            "if ((Test-Rule '" + TcpRule + "' " + tcpPort + ") -and " +
+            "(Test-Rule '" + UdpRule + "' " + DiscoveryUdpPort + ")) { 'allowed' } else { 'missing' }";
 
         var result = await RunPowerShellAsync(script, elevated: false, timeoutMs: 15_000);
         if (!result.Ok)

@@ -44,10 +44,6 @@ public final class Prefs {
         return prefs.getString("lastHost", "");
     }
 
-    public int lastPort() {
-        return prefs.getInt("lastPort", 47820);
-    }
-
     public String lastPin() {
         return prefs.getString("lastPin", "");
     }

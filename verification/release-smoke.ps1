@@ -1,12 +1,15 @@
-# Release smoke test for FireDrop 1.2.6.
+# Release smoke test for FireDrop 1.2.7.
 # Starts the published EXE, reads the PIN from the UI automation tree, then exercises
 # the real HTTP API and UDP discovery. ASCII-only source: Cyrillic test names are
 # built from code points so Windows PowerShell 5.1 cannot mangle them.
 
 param(
-    [string]$Exe = "C:\Users\MECHREVO\Desktop\se\dist\FireDrop.exe"
+    [string]$Exe = ""
 )
 
+if ([string]::IsNullOrWhiteSpace($Exe)) {
+    $Exe = Join-Path (Split-Path -Parent $PSScriptRoot) "dist\FireDrop.exe"
+}
 $ErrorActionPreference = "Stop"
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $results = New-Object System.Collections.Generic.List[object]
@@ -103,7 +106,7 @@ try {
         }
     }
     Check "HTTP server responds" $healthy
-    Check "Reported version is 1.2.6" ($healthy -and $health.version -eq "1.2.6") "version=$($health.version)"
+    Check "Reported version is 1.2.7" ($healthy -and $health.version -eq "1.2.7") "version=$($health.version)"
 
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes

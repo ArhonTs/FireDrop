@@ -38,7 +38,6 @@
   };
 
   const t = (key) => (I18N[curLang] && I18N[curLang][key]) || I18N.en[key] || key;
-  const REPL = (s, args) => String(s).replace(/\{(\d+)\}/g, (m, i) => (args[i] ?? m));
 
   function applyI18n(root = document) {
     root.querySelectorAll('[data-i18n]').forEach((el) => {

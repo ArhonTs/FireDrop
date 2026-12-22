@@ -1,15 +1,15 @@
 # Builds FireDrop.apk with the Android SDK command line tools only (no Gradle, no AndroidX).
 # Usage:
 #   .\build.ps1 -Sdk "C:\Android\sdk" -Jdk "C:\Java\jdk17" -Version 1.2.1
-# Defaults point at the toolchain prepared on this machine.
+# Uses ANDROID_HOME / JAVA_HOME, or pass -Sdk and -Jdk explicitly.
 
 param(
     [string]$Sdk = $env:ANDROID_HOME,
     [string]$Jdk = $env:JAVA_HOME,
     [string]$BuildTools = "34.0.0",
     [string]$Platform = "android-34",
-    [string]$Version = "1.2.6",
-    [int]$VersionCode = 9,
+    [string]$Version = "1.2.7",
+    [int]$VersionCode = 10,
     [string]$OutDir = ""
 )
 
@@ -18,10 +18,10 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $app = Join-Path $root "app"
 
 if ([string]::IsNullOrWhiteSpace($Sdk)) {
-    $Sdk = "C:\Users\MECHREVO\AppData\Local\Temp\opencode\android-tools\sdk"
+    throw "Android SDK not found: pass -Sdk or set ANDROID_HOME"
 }
 if ([string]::IsNullOrWhiteSpace($Jdk)) {
-    $Jdk = "C:\Users\MECHREVO\AppData\Local\Temp\opencode\android-tools\jdk17\jdk-17.0.20.1+1"
+    throw "JDK not found: pass -Jdk or set JAVA_HOME"
 }
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
     $OutDir = Join-Path $root "build"
@@ -33,10 +33,11 @@ $zipalign = Join-Path $bt "zipalign.exe"
 $apksigner = Join-Path $bt "apksigner.bat"
 $androidJar = Join-Path $Sdk "platforms\$Platform\android.jar"
 $javac = Join-Path $Jdk "bin\javac.exe"
+$java = Join-Path $Jdk "bin\java.exe"
 $jar = Join-Path $Jdk "bin\jar.exe"
 $keytool = Join-Path $Jdk "bin\keytool.exe"
 
-foreach ($tool in @($aapt2, $zipalign, $apksigner, $androidJar, $javac, $jar, $keytool)) {
+foreach ($tool in @($aapt2, $zipalign, $apksigner, $androidJar, $javac, $java, $jar, $keytool)) {
     if (-not (Test-Path $tool)) { throw "Missing tool: $tool" }
 }
 
@@ -97,6 +98,24 @@ if (-not (Test-Path $zxing)) {
 & $javac -source 8 -target 8 -encoding UTF-8 -nowarn -Xlint:none `
     -classpath "$androidJar;$zxing" -d $classesDir "@$sourcesFile"
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
+
+# Self-tests for the pure logic (path sanitization, version parsing, chunk math)
+# run on the JVM right after compilation. The test sources live in Android/test
+# so they never reach the APK.
+$testDir = Join-Path $root "test"
+if (Test-Path $testDir) {
+    $testClasses = Join-Path $work "test-classes"
+    New-Item -ItemType Directory -Force -Path $testClasses | Out-Null
+    $testSources = @(Get-ChildItem $testDir -Recurse -Filter *.java | ForEach-Object { $_.FullName })
+    if ($testSources.Count -gt 0) {
+        & $javac -source 8 -target 8 -encoding UTF-8 -nowarn -Xlint:none `
+            -classpath "$classesDir;$androidJar" -d $testClasses @testSources
+        if ($LASTEXITCODE -ne 0) { throw "javac (self-test) failed" }
+
+        & $java -cp "$testClasses;$classesDir;$androidJar;$zxing" ru.firedrop.app.SelfTest
+        if ($LASTEXITCODE -ne 0) { throw "self-test failed" }
+    }
+}
 
 Write-Host "[4/9] jar"
 & $jar cf $classesJar -C $classesDir .

@@ -4,10 +4,16 @@
 # Windows PowerShell 5.1 cannot mangle them.
 
 param(
-    [string]$Exe = "C:\Users\MECHREVO\Desktop\se\dist\FireDrop.exe",
-    [string]$Harness = "C:\Users\MECHREVO\Desktop\se\verification\sender-harness\bin\Release\net10.0-windows\SenderHarness.exe"
+    [string]$Exe = "",
+    [string]$Harness = ""
 )
 
+if ([string]::IsNullOrWhiteSpace($Exe)) {
+    $Exe = Join-Path (Split-Path -Parent $PSScriptRoot) "dist\FireDrop.exe"
+}
+if ([string]::IsNullOrWhiteSpace($Harness)) {
+    $Harness = Join-Path $PSScriptRoot "sender-harness\bin\Release\net10.0-windows\SenderHarness.exe"
+}
 $ErrorActionPreference = "Stop"
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $results = New-Object System.Collections.Generic.List[object]

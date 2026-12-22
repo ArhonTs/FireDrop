@@ -26,14 +26,6 @@ public final class Net {
     private Net() {
     }
 
-    public static List<String> localIpv4() {
-        List<String> result = new ArrayList<>();
-        for (String[] entry : addresses()) {
-            if (!result.contains(entry[1])) result.add(entry[1]);
-        }
-        return result;
-    }
-
     /** Returns {interfaceName, address} for every usable LAN IPv4 address. */
     private static List<String[]> addresses() {
         List<String[]> result = new ArrayList<>();
@@ -137,14 +129,12 @@ public final class Net {
         public final String host;
         public final int port;
         public final String kind;
-        public final String version;
 
-        Device(String name, String host, int port, String kind, String version) {
+        Device(String name, String host, int port, String kind) {
             this.name = name;
             this.host = host;
             this.port = port;
             this.kind = kind;
-            this.version = version;
         }
 
         public String title() {
@@ -214,8 +204,7 @@ public final class Net {
                             json.optString("name", host),
                             host,
                             port,
-                            json.optString("kind", "pc"),
-                            json.optString("version", "")));
+                            json.optString("kind", "pc")));
                 } catch (Exception ignored) {
                 }
             }

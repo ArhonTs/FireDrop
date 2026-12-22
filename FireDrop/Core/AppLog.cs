@@ -13,9 +13,6 @@ public static class AppLog
     public static void Error(string message, Exception? exception = null)
         => Write("ERROR", exception is null ? message : $"{message}{Environment.NewLine}{exception}");
 
-    [System.Diagnostics.Conditional("DEBUG")]
-    public static void Debug(string message) => Write("DEBUG", message);
-
     private static void Write(string level, string message)
     {
         try

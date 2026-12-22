@@ -43,7 +43,6 @@ public final class UploadTask {
         public final AtomicLong sent = new AtomicLong();
         public volatile int status = QUEUED;
         public volatile String error = "";
-        public volatile String serverName = "";
 
         public Item(Uri uri, String relativePath, String name, long size, long lastModified) {
             this.uri = uri;
@@ -73,7 +72,6 @@ public final class UploadTask {
 
     private final ContentResolver resolver;
     private final AtomicLong sentTotal = new AtomicLong();
-    private final AtomicLong doneBytes = new AtomicLong();
     private volatile Thread worker;
     private volatile ExecutorService smallPool;
     private volatile Http http;
@@ -263,13 +261,10 @@ public final class UploadTask {
                 uploadChunks(id, item, Math.max(1, streams));
             }
 
-            JSONObject done = completeFile(id);
-            JSONObject file = done.optJSONObject("file");
-            if (file != null) item.serverName = file.optString("name", "");
+            completeFile(id);
 
             item.sent.set(item.size);
             item.status = DONE;
-            doneBytes.addAndGet(item.size);
         } catch (Exception error) {
             if (cancelled) {
                 item.status = CANCELLED;

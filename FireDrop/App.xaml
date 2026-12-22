@@ -7,7 +7,6 @@
 
             <!-- ============ Palette ============ -->
             <Color x:Key="AccentColor">#22D3EE</Color>
-            <Color x:Key="AccentVioletColor">#8B5CF6</Color>
             <Color x:Key="SuccessColor">#34D399</Color>
             <Color x:Key="DangerColor">#FB7185</Color>
 
@@ -18,18 +17,15 @@
             <SolidColorBrush x:Key="SuccessBrush" Color="#34D399" />
             <SolidColorBrush x:Key="SuccessSoftBrush" Color="#2034D399" />
             <SolidColorBrush x:Key="DangerBrush" Color="#FB7185" />
-            <SolidColorBrush x:Key="DangerSoftBrush" Color="#20FB7185" />
             <SolidColorBrush x:Key="WarningBrush" Color="#FBBF24" />
 
             <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F2F6FF" />
             <SolidColorBrush x:Key="TextSecondaryBrush" Color="#9AACCA" />
             <SolidColorBrush x:Key="TextMutedBrush" Color="#8394B2" />
             <SolidColorBrush x:Key="TextDimBrush" Color="#7888A5" />
-            <SolidColorBrush x:Key="SurfaceBrush" Color="#0E1829" />
             <SolidColorBrush x:Key="SurfaceAltBrush" Color="#111D31" />
             <SolidColorBrush x:Key="SurfaceDeepBrush" Color="#091220" />
             <SolidColorBrush x:Key="BorderBrush" Color="#1D2B44" />
-            <SolidColorBrush x:Key="BorderSoftBrush" Color="#162238" />
             <SolidColorBrush x:Key="HoverBrush" Color="#1A2942" />
 
             <LinearGradientBrush x:Key="AppBackgroundBrush" StartPoint="0,0" EndPoint="1,1">

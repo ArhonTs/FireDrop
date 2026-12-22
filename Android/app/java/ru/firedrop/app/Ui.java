@@ -21,7 +21,6 @@ import android.widget.TextView;
 /** Small hand-rolled design system so the app keeps the FireDrop look without AndroidX. */
 public final class Ui {
     public static final int BG = 0xFF070B14;
-    public static final int BG_SOFT = 0xFF0A1120;
     public static final int SURFACE = 0xFF0F1728;
     public static final int SURFACE_HI = 0xFF16203A;
     public static final int BORDER = 0x337E99CD;
@@ -91,20 +90,6 @@ public final class Ui {
         return layout;
     }
 
-    public static void marginBottom(View view, Context context, float dpValue) {
-        ViewGroup.LayoutParams params = view.getLayoutParams();
-        if (params instanceof LinearLayout.LayoutParams) {
-            ((LinearLayout.LayoutParams) params).bottomMargin = dp(context, dpValue);
-        }
-    }
-
-    public static void marginTop(View view, Context context, float dpValue) {
-        ViewGroup.LayoutParams params = view.getLayoutParams();
-        if (params instanceof LinearLayout.LayoutParams) {
-            ((LinearLayout.LayoutParams) params).topMargin = dp(context, dpValue);
-        }
-    }
-
     public static TextView button(Context context, CharSequence label, boolean primary) {
         TextView view = text(context, label, 16, primary ? 0xFF04131C : TEXT, true);
         view.setGravity(Gravity.CENTER);
@@ -112,8 +97,6 @@ public final class Ui {
         GradientDrawable background = primary
                 ? accentGradient(context)
                 : roundRect(SURFACE_HI, 16, BORDER, context);
-        GradientDrawable rippleShape = new GradientDrawable();
-        rippleShape.setColor(Color.TRANSPARENT);
         view.setBackground(new RippleDrawable(
                 ColorStateList.valueOf(primary ? 0x33000000 : 0x33A5B4FC), background, null));
         view.setClickable(true);
@@ -231,5 +214,21 @@ public final class Ui {
     public static String formatSpeed(double bytesPerSecond) {
         if (bytesPerSecond <= 1) return "";
         return formatBytes((long) bytesPerSecond) + (L10n.isRu() ? "/с" : "/s");
+    }
+
+    /** Short confirmation vibration; shared by the send and scan screens. */
+    public static void tone(Activity activity) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                android.os.VibratorManager manager = (android.os.VibratorManager)
+                        activity.getSystemService(Activity.VIBRATOR_MANAGER_SERVICE);
+                if (manager != null) manager.getDefaultVibrator().vibrate(30);
+            } else {
+                android.os.Vibrator vibrator = (android.os.Vibrator)
+                        activity.getSystemService(Activity.VIBRATOR_SERVICE);
+                if (vibrator != null) vibrator.vibrate(30);
+            }
+        } catch (Exception ignored) {
+        }
     }
 }

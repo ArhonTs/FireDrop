@@ -38,7 +38,6 @@ public final class SendActivity extends Activity {
     private static final int MODE_DONE = 2;
 
     private Prefs prefs;
-    private Ui.Screen screen;
     private EditText hostInput;
     private EditText pinInput;
     private TextView discoverButton;
@@ -126,7 +125,7 @@ public final class SendActivity extends Activity {
     // ------------------------------------------------------------------ UI
 
     private void build() {
-        screen = Ui.screen(this, L10n.s("send.title"), L10n.s("send.subtitle"), L10n.s("send.back"));
+        Ui.Screen screen = Ui.screen(this, L10n.s("send.title"), L10n.s("send.subtitle"), L10n.s("send.back"));
         LinearLayout content = screen.content;
 
         content.addView(targetCard());
@@ -246,7 +245,12 @@ public final class SendActivity extends Activity {
     }
 
     private String[] parseTarget() {
-        String value = hostInput.getText().toString().trim();
+        return parseTarget(hostInput.getText().toString());
+    }
+
+    /** Accepts "192.168.1.10", "192.168.1.10:47820" or "http://host:port/path". */
+    private static String[] parseTarget(String raw) {
+        String value = raw.trim();
         if (value.isEmpty()) return null;
         if (value.toLowerCase(Locale.US).startsWith("http://")) value = value.substring(7);
         else if (value.toLowerCase(Locale.US).startsWith("https://")) value = value.substring(8);
@@ -467,7 +471,6 @@ public final class SendActivity extends Activity {
         }
 
         if (requestCode == REQUEST_QR) {
-            if (resultCode != RESULT_OK || data == null) return;
             String payload = data.getStringExtra(ScannerActivity.EXTRA_PAYLOAD);
             if (payload == null || payload.trim().isEmpty()) {
                 toast(L10n.s("send.qr.bad"));
@@ -688,34 +691,13 @@ public final class SendActivity extends Activity {
         String pinValue = pinInput.getText().toString().trim()
                 .replace(" ", "").replace("-", "");
 
-        if (hostValue.isEmpty()) {
+        String[] target = parseTarget(hostValue);
+        if (target == null) {
             toast(L10n.s("send.need.host"));
             return;
         }
-
-        // Accept "192.168.1.10", "192.168.1.10:47820", "http://host:port/path".
-        String hostName = hostValue.trim();
-        if (hostName.toLowerCase(Locale.US).startsWith("http://")) {
-            hostName = hostName.substring(7);
-        } else if (hostName.toLowerCase(Locale.US).startsWith("https://")) {
-            hostName = hostName.substring(8);
-        }
-        int slash = hostName.indexOf('/');
-        if (slash >= 0) hostName = hostName.substring(0, slash);
-
-        int portValue = 47820;
-        int colon = hostName.lastIndexOf(':');
-        if (colon > 0 && colon < hostName.length() - 1) {
-            String portPart = hostName.substring(colon + 1);
-            if (portPart.matches("\\d{2,5}")) {
-                try {
-                    int parsed = Integer.parseInt(portPart);
-                    if (parsed >= 1024 && parsed <= 65535) portValue = parsed;
-                } catch (NumberFormatException ignored) {
-                }
-                hostName = hostName.substring(0, colon);
-            }
-        }
+        String hostName = target[0];
+        int portValue = Integer.parseInt(target[1]);
 
         if (token.isEmpty() && !pinValue.matches("\\d{6}")) {
             toast(L10n.s("send.need.pin"));
@@ -744,8 +726,7 @@ public final class SendActivity extends Activity {
         lastSent = 0;
         lastTick = System.currentTimeMillis();
         speedEma = 0;
-        statusLine.setText(L10n.s("send.connecting"));
-        updateSummaryVisibility();
+        statusLine.setText(L10n.s("send.running.hint"));
     }
 
     private void buildTransferRows() {
@@ -882,7 +863,7 @@ public final class SendActivity extends Activity {
         secondaryButton.setVisibility(View.VISIBLE);
         statusLine.setText(task.failedFiles() == 0 && task.fatalError.isEmpty()
                 ? L10n.s("send.status.done") : L10n.s("send.status.errors"));
-        tone();
+        Ui.tone(this);
     }
 
     private void resetForNewTransfer() {
@@ -914,24 +895,6 @@ public final class SendActivity extends Activity {
                 })
                 .setNegativeButton(L10n.s("send.confirm.continue"), null)
                 .show();
-    }
-
-    private void tone() {
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                android.os.VibratorManager manager = (android.os.VibratorManager)
-                        getSystemService(VIBRATOR_MANAGER_SERVICE);
-                if (manager != null) manager.getDefaultVibrator().vibrate(30);
-            } else {
-                android.os.Vibrator vibrator = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
-                if (vibrator != null) vibrator.vibrate(30);
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void updateSummaryVisibility() {
-        statusLine.setText(L10n.s("send.running.hint"));
     }
 
     private static String prettyDuration(long seconds) {

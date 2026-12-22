@@ -113,6 +113,4 @@ public static class NetworkHelper
             _ => false,
         };
     }
-
-    public static string HostName => Environment.MachineName;
 }

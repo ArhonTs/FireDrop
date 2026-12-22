@@ -95,7 +95,6 @@ final class L10nS {
 
             // SendActivity: progress and finish.
             {"send.cancel", "Отмена", "Cancel"},
-            {"send.connecting", "Подключение…", "Connecting…"},
             {"send.progress.title", "Передача · %1$d%%", "Transfer · %1$d%%"},
             {"send.ttl", " · осталось %1$s", " · %1$s left"},
             {"send.done.count", "Файлов готово: %1$d из %2$d%3$s", "Files done: %1$d of %2$d%3$s"},

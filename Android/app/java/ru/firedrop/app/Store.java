@@ -66,10 +66,6 @@ public final class Store {
         }
     }
 
-    public String displayFolder() {
-        return "Download/" + ROOT;
-    }
-
     /** Creates an empty directory when the platform allows it. Returns false when not supported. */
     public boolean createFolder(String relativePath) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return false;
@@ -98,11 +94,21 @@ public final class Store {
 
     private String publishModern(File temp, String dir, String leaf, long lastModified) throws IOException {
         ContentResolver resolver = context.getContentResolver();
+        String relativePath = Environment.DIRECTORY_DOWNLOADS + "/" + ROOT + (dir.isEmpty() ? "" : "/" + dir);
+
+        // MediaStore happily inserts duplicate display names; dedupe like the legacy
+        // path so a second "photo.jpg" becomes "photo (1).jpg" instead of a twin row.
+        String name = leaf;
+        int index = 1;
+        while (index < 10000 && mediaExists(resolver, relativePath, name)) {
+            name = insertSuffix(leaf, index);
+            index++;
+        }
+
         ContentValues values = new ContentValues();
-        values.put(MediaStore.MediaColumns.DISPLAY_NAME, leaf);
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         values.put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(leaf));
-        values.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                Environment.DIRECTORY_DOWNLOADS + "/" + ROOT + (dir.isEmpty() ? "" : "/" + dir));
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath);
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         if (lastModified > 0) {
             values.put(MediaStore.MediaColumns.DATE_MODIFIED, lastModified / 1000L);
@@ -132,7 +138,20 @@ public final class Store {
             temp.delete();
         }
 
-        return "Download/" + ROOT + (dir.isEmpty() ? "" : "/" + dir) + "/" + leaf;
+        return "Download/" + ROOT + (dir.isEmpty() ? "" : "/" + dir) + "/" + name;
+    }
+
+    private static boolean mediaExists(ContentResolver resolver, String relativePath, String name) {
+        try (android.database.Cursor cursor = resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.MediaColumns._ID},
+                MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                new String[]{name, relativePath},
+                null)) {
+            return cursor != null && cursor.moveToFirst();
+        } catch (Exception error) {
+            return false;
+        }
     }
 
     private String publishLegacy(File temp, String dir, String leaf, long lastModified) throws IOException {
@@ -179,18 +198,27 @@ public final class Store {
 
     static String safeRelative(String relativePath) {
         if (relativePath == null) return "";
-        StringBuilder builder = new StringBuilder();
-        int depth = 0;
+        java.util.List<String> parts = new java.util.ArrayList<>();
         for (String part : relativePath.replace('\\', '/').split("/")) {
             String clean = part.trim();
             if (clean.isEmpty() || clean.equals(".") || clean.equals("..")) continue;
             clean = clean.replaceAll("[\\\\:*?\"<>|\\p{Cntrl}]", "_");
             clean = clean.trim();
-            if (clean.isEmpty()) continue;
-            if (depth >= 12 || builder.length() + clean.length() + 1 > 120) break;
-            if (builder.length() > 0) builder.append('/');
-            builder.append(clean);
-            depth++;
+            if (!clean.isEmpty()) parts.add(clean);
+        }
+        if (parts.isEmpty()) return "";
+
+        // The file name (last part) matters most: it is kept first and only the
+        // folders that still fit are prepended, so an over-long path truncates
+        // folders instead of merging two different files into one name.
+        String leaf = parts.get(parts.size() - 1);
+        if (leaf.length() > 120) leaf = leaf.substring(0, 120);
+        StringBuilder builder = new StringBuilder(leaf);
+        int folders = Math.min(parts.size() - 1, 11);
+        for (int i = parts.size() - 2; i >= 0 && folders > 0; i--, folders--) {
+            String folder = parts.get(i);
+            if (builder.length() + 1 + folder.length() > 120) break;
+            builder.insert(0, folder + "/");
         }
         return builder.toString();
     }

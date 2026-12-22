@@ -23,8 +23,6 @@ public sealed record UploadManagerSnapshot(
     int CompletedCount,
     long CompletedBytes)
 {
-    public long ActiveBytes => Active.Sum(a => a.ReceivedBytes);
-    public long ActiveTotal => Active.Sum(a => a.Size);
     public double Speed => Active.Sum(a => a.Speed);
 }
 

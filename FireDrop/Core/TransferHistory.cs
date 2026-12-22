@@ -17,7 +17,8 @@ public sealed record HistoryEntry(
 /// </summary>
 public sealed class TransferHistory
 {
-    private const int MaxEntries = 300;
+    /// <summary>The single cap shared by the on-disk history and the live in-memory list.</summary>
+    internal const int MaxEntries = 300;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -35,11 +36,6 @@ public sealed class TransferHistory
     public IReadOnlyList<HistoryEntry> Entries
     {
         get { lock (_gate) return _entries.ToArray(); }
-    }
-
-    public int Count
-    {
-        get { lock (_gate) return _entries.Count; }
     }
 
     public static TransferHistory Load()
@@ -101,19 +97,6 @@ public sealed class TransferHistory
         Save();
     }
 
-    /// <summary>Drops entries whose file was deleted outside the application.</summary>
-    public int RemoveMissing()
-    {
-        int removed;
-        lock (_gate)
-        {
-            removed = _entries.RemoveAll(entry => !File.Exists(entry.FullPath));
-        }
-
-        if (removed > 0) Save();
-        return removed;
-    }
-
     private void Save()
     {
         try
@@ -140,7 +123,7 @@ public sealed class TransferHistory
         foreach (var entry in source)
         {
             if (entry is null || string.IsNullOrWhiteSpace(entry.FullPath)) continue;
-            result.Add(entry with { CompletedAt = entry.CompletedAt });
+            result.Add(entry);
             if (result.Count >= MaxEntries) break;
         }
 

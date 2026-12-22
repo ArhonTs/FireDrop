@@ -16,6 +16,8 @@ public sealed class UploadManager : IAsyncDisposable
     public const int ParallelChunks = 6;
     private const int CopyBufferSize = 256 * 1024;
     private const long MinimumFreeSpace = 64L * 1024 * 1024;
+    // Keeps "size + MinimumFreeSpace" far away from long overflow on a bogus declared size.
+    private const long MaxUploadSize = 1024L * 1024 * 1024 * 1024;
     private static readonly TimeSpan StaleAfter = TimeSpan.FromHours(2);
 
     private readonly object _gate = new();
@@ -87,7 +89,7 @@ public sealed class UploadManager : IAsyncDisposable
         string? clientAddress,
         string? relativePath = null)
     {
-        if (size < 0)
+        if (size < 0 || size > MaxUploadSize)
             throw new UploadException(400, L10n.Get("core.upload.badsize"));
 
         var safeName = SanitizeFileName(originalName);

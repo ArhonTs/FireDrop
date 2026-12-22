@@ -55,7 +55,7 @@ public sealed class TransferServer
     }
 
     public static string Version =>
-        Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.6";
+        Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.7";
 
     public event Action? ClientActivity;
 
@@ -85,7 +85,9 @@ public sealed class TransferServer
             options.ListenAnyIP(port);
             options.AddServerHeader = false;
             options.AllowSynchronousIO = false;
-            options.Limits.MaxRequestBodySize = null;
+            // Chunks are at most 8 MB (UploadManager.ChunkSize); anything larger on the
+            // unauthenticated /api/join route must not be buffered by the JSON parser.
+            options.Limits.MaxRequestBodySize = 64 * 1024 * 1024;
             options.Limits.KeepAliveTimeout = TimeSpan.FromMinutes(5);
             options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(30);
             options.Limits.MinRequestBodyDataRate = null;
@@ -191,23 +193,27 @@ public sealed class TransferServer
         app.Use(async (context, next) =>
         {
             var path = context.Request.Path.Value ?? string.Empty;
-            if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) &&
-                !path.Equals("/api/join", StringComparison.OrdinalIgnoreCase) &&
-                !path.Equals("/api/health", StringComparison.OrdinalIgnoreCase) &&
-                !IsAuthorized(context))
+            if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
             {
-                await WriteErrorAsync(context, StatusCodes.Status401Unauthorized, L10n.Get("core.server.unauthorized"));
-                return;
-            }
-
-            if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) && IsAuthorized(context))
-            {
-                var now = Stopwatch.GetTimestamp();
-                var previous = Interlocked.Read(ref _lastActivityTicks);
-                if (Stopwatch.GetElapsedTime(previous, now) > TimeSpan.FromSeconds(2) &&
-                    Interlocked.CompareExchange(ref _lastActivityTicks, now, previous) == previous)
+                // One auth check per request: it gates access and tracks activity.
+                var authorized = IsAuthorized(context);
+                if (!authorized &&
+                    !path.Equals("/api/join", StringComparison.OrdinalIgnoreCase) &&
+                    !path.Equals("/api/health", StringComparison.OrdinalIgnoreCase))
                 {
-                    ClientActivity?.Invoke();
+                    await WriteErrorAsync(context, StatusCodes.Status401Unauthorized, L10n.Get("core.server.unauthorized"));
+                    return;
+                }
+
+                if (authorized)
+                {
+                    var now = Stopwatch.GetTimestamp();
+                    var previous = Interlocked.Read(ref _lastActivityTicks);
+                    if (Stopwatch.GetElapsedTime(previous, now) > TimeSpan.FromSeconds(2) &&
+                        Interlocked.CompareExchange(ref _lastActivityTicks, now, previous) == previous)
+                    {
+                        ClientActivity?.Invoke();
+                    }
                 }
             }
 

@@ -2,16 +2,17 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using FireDrop.Core;
+using FireDrop.Controls;
 
 namespace FireDrop.ViewModels;
 
 /// <summary>One row in the send queue of the "Отправить на телефон" panel.</summary>
 public sealed class SendItemViewModel : INotifyPropertyChanged
 {
-    private static readonly Brush MutedBrush = Frozen(Color.FromRgb(148, 163, 184));
-    private static readonly Brush LiveBrush = Frozen(Color.FromRgb(34, 211, 238));
-    private static readonly Brush DoneBrush = Frozen(Color.FromRgb(52, 211, 153));
-    private static readonly Brush FailBrush = Frozen(Color.FromRgb(251, 113, 133));
+    private static readonly Brush MutedBrush = BrushFactory.Frozen(Color.FromRgb(148, 163, 184));
+    private static readonly Brush LiveBrush = BrushFactory.Frozen(Color.FromRgb(34, 211, 238));
+    private static readonly Brush DoneBrush = BrushFactory.Frozen(Color.FromRgb(52, 211, 153));
+    private static readonly Brush FailBrush = BrushFactory.Frozen(Color.FromRgb(251, 113, 133));
 
     private PhoneSender.Item? _live;
     private string _stateText = L10n.Get("ui.send.state.queued");
@@ -33,7 +34,7 @@ public sealed class SendItemViewModel : INotifyPropertyChanged
         RelativePath = relativePath;
         Title = relativePath.Length == 0 ? name : relativePath + "/" + name;
         Bytes = QuietSize(FullPath);
-        SizeText = FileItemViewModel.FormatBytes(Bytes);
+        SizeText = UploadManager.FormatBytes(Bytes);
         StateText = L10n.Get("ui.send.state.queued");
     }
 
@@ -124,13 +125,6 @@ public sealed class SendItemViewModel : INotifyPropertyChanged
     {
         try { return new FileInfo(path).Length; }
         catch { return 0; }
-    }
-
-    private static Brush Frozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

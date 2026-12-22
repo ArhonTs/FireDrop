@@ -23,12 +23,26 @@ public final class FileProviderLite extends ContentProvider {
                 .build();
     }
 
+    public static Uri uriForUpdate(File file) {
+        return new Uri.Builder()
+                .scheme("content")
+                .authority(AUTHORITY)
+                .appendPath("updates")
+                .appendPath(file.getName())
+                .build();
+    }
+
     private File resolve(Uri uri) throws FileNotFoundException {
+        java.util.List<String> segments = uri.getPathSegments();
         String name = uri.getLastPathSegment();
         if (name == null || name.contains("..") || name.contains("/")) {
             throw new FileNotFoundException("bad name");
         }
-        File folder = new File(getContext().getCacheDir(), "share");
+        String folderName;
+        if (segments.size() == 1) folderName = "share";
+        else if (segments.size() == 2 && "updates".equals(segments.get(0))) folderName = "updates";
+        else throw new FileNotFoundException("bad path");
+        File folder = new File(getContext().getCacheDir(), folderName);
         if (!folder.exists() && !folder.mkdirs()) throw new FileNotFoundException("no cache");
         return new File(folder, name);
     }
@@ -73,7 +87,10 @@ public final class FileProviderLite extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
-        return "image/jpeg";
+        String name = uri.getLastPathSegment();
+        return name != null && name.toLowerCase(java.util.Locale.US).endsWith(".apk")
+                ? "application/vnd.android.package-archive"
+                : "image/jpeg";
     }
 
     @Override

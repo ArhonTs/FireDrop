@@ -16,9 +16,6 @@ public static class L10n
 
     public static bool IsRu => _ru;
 
-    /// <summary>Language preference: "auto", "ru" or "en".</summary>
-    public static string Preference => _preference;
-
     /// <summary>
     /// Applies the saved language preference. Must run before any window is
     /// loaded: XAML strings are resolved when the window is built.

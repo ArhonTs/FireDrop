@@ -52,6 +52,16 @@ Received files go to `Download/FireDrop`, folder structure is preserved. On Andr
 3. Choose the recipient: **Find nearby**, a QR text (`firedrop://send?…`), or address and code typed manually.
 4. **Files…** or **Folder…** → **Send**.
 
+## Updating from GitHub
+
+Open **About → Check for updates**. The app checks the latest public release in the official `ArhonTs/FireDrop` repository and never offers an older or identical version.
+
+- **Windows**: after confirmation, the new `FireDrop.exe` is downloaded, verified against SHA-256, used to replace the current file and restarted. Settings and transfer history are preserved; current transfers stop before updating.
+- **Android**: after the APK is downloaded and verified, the system installer opens. The first time, Android may ask you to allow FireDrop to install apps from unknown sources.
+- The checksum comes from release metadata or `SHA256SUMS.txt`. A size or SHA-256 mismatch cancels installation and leaves the current version unchanged.
+
+Updating requires internet access; ordinary device-to-device transfers still work without it. If you installed the app from **F-Droid**, keep updating through F-Droid because its APK signature differs from GitHub builds.
+
 ## Requirements
 
 - Windows 10 (22H2) or Windows 11, 64-bit (`FireDrop.exe` is self-contained).
@@ -127,7 +137,7 @@ The zxing 3.5.3 library (Apache-2.0) is not stored in the repository — the jar
 
 The repository is under the **GNU GPL v3** (see `LICENSE`). The only third-party dependency is ZXing (Apache-2.0).
 
-F-Droid builds the app itself from the open source code and signs it with its own key. Metadata: `metadata/ru.firedrop.app.yml` (copy into the `metadata/` folder of your `fdroiddata` checkout and open a merge request against [fdroiddata](https://gitlab.com/fdroid/fdroiddata)). New versions are picked up by tags `v1.2.5`, `v1.2.6`… Release notes live in `Android/fastlane/metadata/android/*/changelogs/<versionCode>.txt`.
+F-Droid builds the app itself from the open source code and signs it with its own key. Metadata: `metadata/ru.firedrop.app.yml` (copy into the `metadata/` folder of your `fdroiddata` checkout and open a merge request against [fdroiddata](https://gitlab.com/fdroid/fdroiddata)). New versions are picked up by tags `v1.2.5`, `v1.2.7`… Release notes live in `Android/fastlane/metadata/android/*/changelogs/<versionCode>.txt`.
 
 **Note**: the F-Droid APK is signed with their key, the APK from this repository with your `firedrop.jks`; they do not install over each other — delete the app first when switching. Users of the F-Droid catalog get regular updates instead.
 
@@ -142,4 +152,4 @@ F-Droid builds the app itself from the open source code and signs it with its ow
 
 ---
 
-Version 1.2.6 · FireDrop · 2026
+Version 1.2.7 · FireDrop · 2026

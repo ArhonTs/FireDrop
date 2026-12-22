@@ -12,6 +12,9 @@ public static class Program
     private static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
+        if (args.Length >= 1 && args[0] == "update-test") return RunUpdateTests();
+        if (args.Length >= 1 && args[0] == "update-live-test") return RunLiveUpdateTest();
+
         if (args.Length >= 1 && args[0] == "discover")
         {
             var ms = args.Length > 1 && int.TryParse(args[1], out var parsed) ? parsed : 2600;
@@ -72,7 +75,7 @@ public static class Program
             history.Clear();
             history.Add(new HistoryEntry("history-test.bin", path, 3, DateTime.Now, 1));
             history.Remove(path);
-            var remaining = TransferHistory.Load().Count;
+            var remaining = TransferHistory.Load().Entries.Count;
             Console.WriteLine($"HISTORY_REMAINING={remaining}");
             return remaining == 0 ? 0 : 1;
         }
@@ -94,7 +97,9 @@ public static class Program
         {
             Console.Error.WriteLine("usage: SenderHarness <ip:port> <pin> <sourcePath>");
             return 2;
-        }        var address = args[0];
+        }
+
+        var address = args[0];
         var pin = args[1];
         var source = args[2];
         if (!Directory.Exists(source))
@@ -132,7 +137,7 @@ public static class Program
             {
                 Console.WriteLine(
                     $"file={item.Name} rel={item.RelativePath} state={item.State} " +
-                    $"sent={item.Sent}/{item.Size} receivedAs={item.Location} err={item.Error}");
+                    $"sent={item.Sent}/{item.Size} err={item.Error}");
             }
 
             Console.WriteLine(
@@ -147,6 +152,63 @@ public static class Program
         finally
         {
             sender.Dispose();
+        }
+    }
+
+    private static int RunUpdateTests()
+    {
+        var failures = 0;
+        Action<string, bool> check = (name, condition) =>
+        {
+            Console.WriteLine($"[{(condition ? "PASS" : "FAIL")}] {name}");
+            if (!condition) failures++;
+        };
+        var hash = new string('a', 64);
+        check("new patch version", GitHubUpdate.IsNewer("v1.2.7", "1.2.6"));
+        check("numeric segment ordering", GitHubUpdate.IsNewer("1.2.10", "1.2.9"));
+        check("same version rejected", !GitHubUpdate.IsNewer("1.2.7", "v1.2.7"));
+        check("equivalent four-part version rejected", !GitHubUpdate.IsNewer("1.2.7.0", "1.2.7"));
+        check("older version rejected", !GitHubUpdate.IsNewer("1.2.6", "1.2.7"));
+        check("invalid version rejected", !GitHubUpdate.IsNewer("latest", "1.2.7"));
+        check("checksum parsed", GitHubUpdate.ParseSha256Sums(
+            $"{hash}  FireDrop.exe\r\n0123456789  FireDrop-1.2.7.apk\r\n", "FireDrop.exe") == hash);
+        check("binary checksum marker parsed", GitHubUpdate.ParseSha256Sums(
+            $"{hash.ToUpperInvariant()} *FireDrop.exe\n", "FireDrop.exe") == hash);
+        check("other asset ignored", GitHubUpdate.ParseSha256Sums(
+            $"{hash}  FireDrop-1.2.7.apk\n", "FireDrop.exe") is null);
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static int RunLiveUpdateTest()
+    {
+        try
+        {
+            var latest = GitHubUpdate.FindLatestAsync(
+                "1.0.0", "FireDrop.exe", CancellationToken.None).GetAwaiter().GetResult();
+            if (latest is null || latest.Size <= 0 || latest.ExpectedSha256.Length != 64)
+                throw new InvalidOperationException("Latest release metadata was not parsed");
+            Console.WriteLine($"LATEST={latest.Version} SIZE={latest.Size} SHA256={latest.ExpectedSha256}");
+
+            var downgrade = GitHubUpdate.FindLatestAsync(
+                "99.0.0", "FireDrop.exe", CancellationToken.None).GetAwaiter().GetResult();
+            if (downgrade is not null) throw new InvalidOperationException("A downgrade was offered");
+
+            var sumsHash = "43dc181ff0c8250b1c02c2a52cf5c5af750f00f27e32864a19d9c6912ecf4538";
+            var sums = new GitHubRelease(
+                "1.2.6", "SHA256SUMS.txt",
+                "https://github.com/ArhonTs/FireDrop/releases/download/v1.2.6/SHA256SUMS.txt",
+                164, sumsHash);
+            var path = GitHubUpdate.DownloadAsync(sums, null, CancellationToken.None).GetAwaiter().GetResult();
+            var parsed = GitHubUpdate.ParseSha256Sums(File.ReadAllText(path), "FireDrop.exe");
+            File.Delete(path);
+            if (parsed is null) throw new InvalidOperationException("Downloaded checksum file is invalid");
+            Console.WriteLine("LIVE_UPDATE_CHECK=PASS");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"LIVE_UPDATE_CHECK=FAIL {ex}");
+            return 1;
         }
     }
 }

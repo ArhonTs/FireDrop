@@ -14,7 +14,7 @@ public sealed class QrImage : FrameworkElement
         typeof(QrImage),
         new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.AffectsRender, OnTextChanged));
 
-    private static readonly Brush ModuleBrush = CreateBrush(Color.FromRgb(8, 14, 27));
+    private static readonly Brush ModuleBrush = BrushFactory.Frozen(Color.FromRgb(8, 14, 27));
     private QrCode? _code;
 
     public QrImage()
@@ -27,13 +27,6 @@ public sealed class QrImage : FrameworkElement
     {
         get => (string)GetValue(TextProperty);
         set => SetValue(TextProperty, value);
-    }
-
-    private static Brush CreateBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     private static void OnTextChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

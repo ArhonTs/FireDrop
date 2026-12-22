@@ -16,6 +16,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using FireDrop.Core;
+using FireDrop.Controls;
 using FireDrop.ViewModels;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
@@ -304,8 +305,8 @@ public partial class MainWindow : Window
         var running = _server.IsRunning;
 
         QrLiveText.Text = running ? L10n.Get("ui.status.online") : L10n.Get("ui.status.offline");
-        QrLiveText.Foreground = Frozen(running ? SuccessColor : DangerColor);
-        QrLiveDot.Fill = Frozen(running ? SuccessColor : DangerColor);
+        QrLiveText.Foreground = BrushFactory.Frozen(running ? SuccessColor : DangerColor);
+        QrLiveDot.Fill = BrushFactory.Frozen(running ? SuccessColor : DangerColor);
 
         if (!running)
         {
@@ -368,16 +369,16 @@ public partial class MainWindow : Window
     private void SetStatus(string text, Color color)
     {
         StatusText.Text = text;
-        StatusText.Foreground = Frozen(color);
-        StatusDot.Fill = Frozen(color);
-        StatusPill.Background = Frozen(Color.FromArgb(24, color.R, color.G, color.B));
-        StatusPill.BorderBrush = Frozen(Color.FromArgb(62, color.R, color.G, color.B));
+        StatusText.Foreground = BrushFactory.Frozen(color);
+        StatusDot.Fill = BrushFactory.Frozen(color);
+        StatusPill.Background = BrushFactory.Frozen(Color.FromArgb(24, color.R, color.G, color.B));
+        StatusPill.BorderBrush = BrushFactory.Frozen(Color.FromArgb(62, color.R, color.G, color.B));
     }
 
     private void UpdateFooter()
     {
         var running = _server.IsRunning;
-        FooterStateDot.Fill = Frozen(running ? SuccessColor : DangerColor);
+        FooterStateDot.Fill = BrushFactory.Frozen(running ? SuccessColor : DangerColor);
         FooterStateText.Text = running
             ? L10n.S("ui.footer.running.format", _server.Port)
             : L10n.Get("ui.state.server");
@@ -419,7 +420,7 @@ public partial class MainWindow : Window
                 snapshot.Active.Count,
                 Plural(snapshot.Active.Count, L10n.Get("ui.plural.file.one"), L10n.Get("ui.plural.file.few"), L10n.Get("ui.plural.file.many")));
         FilesValueText.Text = snapshot.CompletedCount.ToString("N0", CultureInfo.CurrentCulture);
-        VolumeValueText.Text = FileItemViewModel.FormatBytes(snapshot.CompletedBytes);
+        VolumeValueText.Text = UploadManager.FormatBytes(snapshot.CompletedBytes);
         UpdateFileChrome();
     }
 
@@ -449,7 +450,7 @@ public partial class MainWindow : Window
             PlayReceiveSound();
 
         ShowToast(
-            $"{Shorten(info.FileName, 46)} · {FileItemViewModel.FormatBytes(info.Size)} · {FileItemViewModel.FormatSpeed(info.AvgBytesPerSecond)}",
+            $"{Shorten(info.FileName, 46)} · {UploadManager.FormatBytes(info.Size)} · {FileItemViewModel.FormatSpeed(info.AvgBytesPerSecond)}",
             ToastKind.Success,
             3400);
 
@@ -489,6 +490,16 @@ public partial class MainWindow : Window
         item = new FileItemViewModel(info);
         _fileIndex[info.Id] = item;
         _files.Insert(0, item);
+
+        // Mirror the on-disk history cap so a session that runs for days cannot grow
+        // the in-memory list (and the decoded thumbnails in it) without bound.
+        while (_files.Count > TransferHistory.MaxEntries)
+        {
+            var oldest = _files[_files.Count - 1];
+            if (oldest.IsActive) break;
+            _files.RemoveAt(_files.Count - 1);
+            _fileIndex.Remove(oldest.Id);
+        }
         return item;
     }
 
@@ -728,7 +739,7 @@ public partial class MainWindow : Window
         {
             foreach (var address in _addresses)
             {
-                var prefix = address.Ip == _selectedIp ? "вњ“  " : "     ";
+                var prefix = address.Ip == _selectedIp ? "✓  " : "     ";
                 var item = new MenuItem
                 {
                     Header = prefix + address.Display,
@@ -1123,6 +1134,9 @@ public partial class MainWindow : Window
     private bool _firewallChecking;
     private bool _firewallFixing;
     private IInputElement? _aboutReturnFocus;
+    private GitHubRelease? _availableUpdate;
+    private CancellationTokenSource? _updateCts;
+    private bool _updateBusy;
 
     private void AboutButton_Click(object sender, RoutedEventArgs e)
     {
@@ -1137,7 +1151,7 @@ public partial class MainWindow : Window
         FooterBar.IsEnabled = false;
 
         AboutVersionText.Text = L10n.S("ui.version.format",
-            Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.6");
+            Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.7");
 
         AboutOverlay.Visibility = Visibility.Visible;
         AboutOverlay.Opacity = 0;
@@ -1191,6 +1205,112 @@ public partial class MainWindow : Window
             HideAbout();
     }
 
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updateBusy) return;
+        if (_availableUpdate is not null)
+        {
+            await DownloadAndInstallUpdateAsync(_availableUpdate);
+            return;
+        }
+        await CheckForUpdateAsync();
+    }
+
+    private async Task CheckForUpdateAsync()
+    {
+        SetUpdateBusy(true);
+        UpdateProgressBar.Visibility = Visibility.Collapsed;
+        UpdateStatusText.Visibility = Visibility.Visible;
+        UpdateStatusText.Text = L10n.Get("ui.update.checking");
+        _updateCts = new CancellationTokenSource();
+        try
+        {
+            _availableUpdate = await GitHubUpdate.FindLatestAsync(
+                TransferServer.Version, "FireDrop.exe", _updateCts.Token);
+            if (_availableUpdate is null)
+            {
+                UpdateStatusText.Text = L10n.Get("ui.update.latest");
+                CheckUpdateButton.Content = L10n.Get("ui.update.action");
+            }
+            else
+            {
+                UpdateStatusText.Text = L10n.S("ui.update.available", _availableUpdate.Version);
+                CheckUpdateButton.Content = L10n.S("ui.update.download", _availableUpdate.Version);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Не удалось проверить обновление FireDrop", ex);
+            UpdateStatusText.Text = L10n.Get("ui.update.error.check");
+        }
+        finally
+        {
+            _updateCts.Dispose();
+            _updateCts = null;
+            SetUpdateBusy(false);
+        }
+    }
+
+    private async Task DownloadAndInstallUpdateAsync(GitHubRelease release)
+    {
+        var confirmation = MessageBox.Show(
+            this,
+            L10n.S("ui.update.confirm", release.Version),
+            L10n.Get("ui.update.confirm.title"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirmation != MessageBoxResult.Yes) return;
+
+        SetUpdateBusy(true);
+        UpdateStatusText.Visibility = Visibility.Visible;
+        UpdateProgressBar.Visibility = Visibility.Visible;
+        UpdateProgressBar.IsIndeterminate = release.Size <= 0;
+        UpdateProgressBar.Value = 0;
+        _updateCts = new CancellationTokenSource();
+        try
+        {
+            var progress = new Progress<(long Received, long Total)>(value =>
+            {
+                if (value.Total <= 0) return;
+                var percent = Math.Clamp((int)(value.Received * 100 / value.Total), 0, 100);
+                UpdateProgressBar.Value = percent;
+                UpdateStatusText.Text = L10n.S("ui.update.downloading", percent);
+            });
+            var downloaded = await GitHubUpdate.DownloadAsync(release, progress, _updateCts.Token);
+            UpdateProgressBar.IsIndeterminate = true;
+            UpdateStatusText.Text = L10n.Get("ui.update.installing");
+            GitHubUpdate.StartWindowsInstaller(downloaded, release.Version);
+            _forceExit = true;
+            Close();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Не удалось скачать или установить обновление FireDrop", ex);
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            UpdateStatusText.Text = L10n.Get("ui.update.error.download");
+            CheckUpdateButton.Content = L10n.Get("ui.update.retry");
+        }
+        finally
+        {
+            _updateCts.Dispose();
+            _updateCts = null;
+            SetUpdateBusy(false);
+        }
+    }
+
+    private void SetUpdateBusy(bool busy)
+    {
+        _updateBusy = busy;
+        CheckUpdateButton.IsEnabled = !busy;
+        CheckUpdateButton.Opacity = busy ? 0.65 : 1;
+    }
+
     private void OpenAuthorTelegram_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -1217,7 +1337,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var status = await Task.Run(() => FirewallHelper.CheckAsync(_server.Port).GetAwaiter().GetResult());
+            var status = await FirewallHelper.CheckAsync(_server.Port);
             ApplyFirewallStatus(status);
         }
         finally
@@ -1576,8 +1696,7 @@ public partial class MainWindow : Window
             };
             if (dialog.ShowDialog(new WindowHandleOwner(new WindowInteropHelper(this).Handle)) != Forms.DialogResult.OK) return;
 
-            EnqueueFolder(dialog.SelectedPath);
-            RefreshSendQueue();
+            EnqueuePathsInBackground(new[] { dialog.SelectedPath }, toast: false);
         }
         catch (Exception ex)
         {
@@ -1702,20 +1821,101 @@ public partial class MainWindow : Window
         if (_sendPhase == SendPhase.Done) ResetSendPanel();
         if (!_sendVisible) OpenSend();
 
-        var added = 0;
-        foreach (var path in paths)
-        {
-            var before = _sendQueue.Count;
-            if (Directory.Exists(path)) EnqueueFolder(path);
-            else EnqueueFile(path);
-            if (_sendQueue.Count > before) added++;
-        }
-
-        RefreshSendQueue();
-        if (added > 0)
-            ShowToast(L10n.S("ui.toast.drop.added", added), ToastKind.Success, 2200);
-
+        EnqueuePathsInBackground(paths, toast: true);
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// Adds dropped files or folders to the send queue. Enumeration runs off the UI
+    /// thread, because reading a large folder must not freeze the window, and the
+    /// dedupe set keeps the check O(1) per file instead of O(queue) per file.
+    /// </summary>
+    private void EnqueuePathsInBackground(string[] paths, bool toast)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var vm in _sendQueue) seen.Add(vm.FullPath);
+
+        _ = Task.Run(() =>
+        {
+            var found = new List<SendItemViewModel>();
+            string? error = null;
+            try
+            {
+                foreach (var path in paths) CollectSendItems(path, seen, found);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Не удалось прочитать файлы для отправки", ex);
+                error = ex.Message;
+            }
+
+            if (found.Count == 0 && error is null) return;
+            try
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    foreach (var vm in found) _sendQueue.Add(vm);
+                    RefreshSendQueue();
+                    if (error is not null && found.Count == 0)
+                        ShowSendError(L10n.S("ui.error.pickfolder.format", Shorten(error, 100)));
+                    else if (toast && found.Count > 0)
+                        ShowToast(L10n.S("ui.toast.drop.added", found.Count), ToastKind.Success, 2200);
+                });
+            }
+            catch (Exception)
+            {
+                // The window was closed while the folder was being read.
+            }
+        });
+    }
+
+    private static void CollectSendItems(string path, HashSet<string> seen, List<SendItemViewModel> sink)
+    {
+        if (Directory.Exists(path))
+        {
+            CollectFolderFiles(path, seen, sink);
+            return;
+        }
+        if (!File.Exists(path) || !seen.Add(path)) return;
+
+        var name = Path.GetFileName(path);
+        if (string.IsNullOrWhiteSpace(name)) name = L10n.Get("ui.send.fallback.file");
+
+        sink.Add(new SendItemViewModel(path, name, string.Empty));
+    }
+
+    private static void CollectFolderFiles(string root, HashSet<string> seen, List<SendItemViewModel> sink)
+    {
+        var folder = Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.IsNullOrWhiteSpace(folder)) folder = L10n.Get("ui.send.fallback.folder");
+
+        var options = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+        };
+
+        foreach (var file in Directory.EnumerateFiles(root, "*", options))
+        {
+            string relative;
+            try { relative = Path.GetRelativePath(root, file); }
+            catch { continue; }
+
+            var name = Path.GetFileName(relative);
+            var parent = Path.GetDirectoryName(relative)?.Replace('\\', '/') ?? string.Empty;
+            var combined = parent.Length > 0 ? parent + "/" + name : name;
+
+            if (string.IsNullOrEmpty(name)) continue;
+            // The receiver composes "relativePath/name"; mirror its sanity caps.
+            if (combined.Length > 118 || combined.Split('/').Length > 12) continue;
+            if (!seen.Add(file)) continue;
+
+            sink.Add(new SendItemViewModel(
+                file,
+                name,
+                parent.Length == 0 ? folder : folder + "/" + parent));
+        }
     }
 
     private void EnqueueFile(string path)
@@ -1733,46 +1933,6 @@ public partial class MainWindow : Window
         _sendQueue.Add(new SendItemViewModel(path, name, string.Empty));
     }
 
-    private void EnqueueFolder(string path)
-    {
-        if (!Directory.Exists(path)) return;
-
-        var root = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        if (string.IsNullOrWhiteSpace(root)) root = L10n.Get("ui.send.fallback.folder");
-
-        var options = new EnumerationOptions
-        {
-            IgnoreInaccessible = true,
-            RecurseSubdirectories = true,
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
-        };
-
-        foreach (var file in Directory.EnumerateFiles(path, "*", options))
-        {
-            string relative;
-            try { relative = Path.GetRelativePath(path, file); }
-            catch { continue; }
-
-            var name = Path.GetFileName(relative);
-            var parent = Path.GetDirectoryName(relative)?.Replace('\\', '/') ?? string.Empty;
-            var combined = parent.Length > 0 ? parent + "/" + name : name;
-
-            if (string.IsNullOrEmpty(name)) continue;
-            // The receiver composes "relativePath/name"; mirror its sanity caps.
-            if (combined.Length > 118 || combined.Split('/').Length > 12) continue;
-
-            if (_sendQueue.Any(vm => string.Equals(vm.FullPath, file, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
-            _sendQueue.Add(new SendItemViewModel(
-                file,
-                name,
-                parent.Length == 0 ? root : root + "/" + parent));
-        }
-    }
-
     private void RefreshSendQueue()
     {
         long total = _sendQueue.Sum(vm => vm.Bytes);
@@ -1787,7 +1947,7 @@ public partial class MainWindow : Window
             SendQueueText.Text = L10n.S("ui.sendqueue.format",
                 _sendQueue.Count,
                 Plural(_sendQueue.Count, L10n.Get("ui.plural.file.one"), L10n.Get("ui.plural.file.few"), L10n.Get("ui.plural.file.many")),
-                FileItemViewModel.FormatBytes(total));
+                UploadManager.FormatBytes(total));
         }
 
         SendClearButton.IsEnabled = _sendQueue.Count > 0 && _sendPhase == SendPhase.Idle;
@@ -1914,8 +2074,8 @@ public partial class MainWindow : Window
                 var speed = Math.Max(0, sent - _lastSentBytes) / seconds;
                 SendProgressHint.Text = L10n.S("ui.send.hint.format",
                     FileItemViewModel.FormatSpeed(speed),
-                    FileItemViewModel.FormatBytes(Math.Max(0, sent)),
-                    FileItemViewModel.FormatBytes(total));
+                    UploadManager.FormatBytes(Math.Max(0, sent)),
+                    UploadManager.FormatBytes(total));
                 _lastSentBytes = sent;
                 _lastSampleMs = now;
             }
@@ -1974,7 +2134,7 @@ public partial class MainWindow : Window
                 Plural(sender.CompletedCount, L10n.Get("ui.plural.file.one"), L10n.Get("ui.plural.file.few"), L10n.Get("ui.plural.file.many")));
             var seconds = Math.Max(1, (sender.FinishedAt - sender.StartedAt) / 1000.0);
             SendProgressHint.Text = sender.SentBytes > 0
-                ? $"{FileItemViewModel.FormatBytes(sender.SentBytes)} · {FileItemViewModel.FormatSpeed(sender.SentBytes / seconds)}"
+                ? $"{UploadManager.FormatBytes(sender.SentBytes)} · {FileItemViewModel.FormatSpeed(sender.SentBytes / seconds)}"
                 : string.Empty;
             ShowToast(L10n.S("ui.toast.send.target.format", sender.Target), ToastKind.Success);
         }
@@ -2182,6 +2342,7 @@ public partial class MainWindow : Window
 
         try { _sender?.Cancel(); } catch { }
         try { _sendCts?.Cancel(); } catch { }
+        try { _updateCts?.Cancel(); } catch { }
 
         NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
 
@@ -2296,7 +2457,7 @@ public partial class MainWindow : Window
 
         _trayIcon.BalloonTipTitle = L10n.Get("ui.tray.file.title");
         _trayIcon.BalloonTipText =
-            $"{Shorten(info.FileName, 52)} · {FileItemViewModel.FormatBytes(info.Size)}";
+            $"{Shorten(info.FileName, 52)} · {UploadManager.FormatBytes(info.Size)}";
         _trayIcon.BalloonTipIcon = Forms.ToolTipIcon.Info;
         _trayIcon.ShowBalloonTip(2600);
     }
@@ -2341,10 +2502,10 @@ public partial class MainWindow : Window
         };
 
         ToastText.Text = message;
-        Toast.Background = Frozen(background);
-        Toast.BorderBrush = Frozen(border);
-        ToastIconHost.Background = Frozen(iconBackground);
-        ToastIcon.Stroke = Frozen(iconColor);
+        Toast.Background = BrushFactory.Frozen(background);
+        Toast.BorderBrush = BrushFactory.Frozen(border);
+        ToastIconHost.Background = BrushFactory.Frozen(iconBackground);
+        ToastIcon.Stroke = BrushFactory.Frozen(iconColor);
         ToastIcon.Data = Geometry.Parse(kind switch
         {
             ToastKind.Success => "M4 12.5l5 5L20 6.5",
@@ -2406,13 +2567,6 @@ public partial class MainWindow : Window
             action();
         else
             Dispatcher.BeginInvoke(DispatcherPriority.Background, action);
-    }
-
-    private static SolidColorBrush Frozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     private static string Shorten(string text, int limit)

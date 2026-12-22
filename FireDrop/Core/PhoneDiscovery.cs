@@ -1,16 +1,12 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Net.NetworkInformation;
 
 namespace FireDrop.Core;
 
-/// <summary>
-/// Sends the same UDP broadcast probe the Android app sends and collects replies from
-/// FireDrop receivers (phones and PCs) on the local network.
-/// </summary>
 /// <summary>A found FireDrop receiver in the LAN.</summary>
 public sealed record LanDevice(string Name, string Host, int Port, string Kind, string Version)
 {
@@ -18,6 +14,10 @@ public sealed record LanDevice(string Name, string Host, int Port, string Kind, 
     public string Endpoint => $"{Host}:{Port}";
 }
 
+/// <summary>
+/// Sends the same UDP broadcast probe the Android app sends and collects replies from
+/// FireDrop receivers (phones and PCs) on the local network.
+/// </summary>
 public static class PhoneDiscovery
 {
     private const int DiscoveryPort = 47822;
@@ -27,6 +27,8 @@ public static class PhoneDiscovery
     public static async Task<List<LanDevice>> DiscoverAsync(int timeout = 2200)
     {
         var found = new Dictionary<string, LanDevice>(StringComparer.Ordinal);
+        // Collected once per sweep instead of walking the interfaces for every reply.
+        var ownAddresses = LocalIpv4Addresses();
 
         try
         {
@@ -59,7 +61,7 @@ public static class PhoneDiscovery
 
                 try
                 {
-                    var device = ParseReply(packet);
+                    var device = ParseReply(packet, ownAddresses);
                     if (device is null) continue;
                     var key = $"{device.Host}:{device.Port}";
                     found.TryAdd(key, device);
@@ -81,7 +83,7 @@ public static class PhoneDiscovery
             .ToList();
     }
 
-    private static LanDevice? ParseReply(UdpReceiveResult packet)
+    private static LanDevice? ParseReply(UdpReceiveResult packet, HashSet<string> ownAddresses)
     {
         var text = Encoding.UTF8.GetString(packet.Buffer).Trim();
         if (string.IsNullOrEmpty(text) || text[0] != '{') return null;
@@ -91,7 +93,7 @@ public static class PhoneDiscovery
 
         var host = packet.RemoteEndPoint.Address.ToString();
         if (string.IsNullOrEmpty(host)) return null;
-        if (IsOwnAddress(packet.RemoteEndPoint.Address)) return null; // Self echo.
+        if (ownAddresses.Contains(host)) return null; // Self echo.
 
         int port = 47820;
         if (json["port"] is JsonNode portNode && portNode.GetValueKind() == JsonValueKind.Number)
@@ -108,13 +110,11 @@ public static class PhoneDiscovery
     /// PC lists its own virtual adapters as "devices". A reply that originates from one
     /// of this machine's own IPv4 addresses is always the echo of our own probe.
     /// </summary>
-    private static bool IsOwnAddress(IPAddress address)
+    private static HashSet<string> LocalIpv4Addresses()
     {
+        var result = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            var bytes = address.GetAddressBytes();
-            if (bytes.Length != 4 || IPAddress.Loopback.Equals(address)) return false;
-
             foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (network.OperationalStatus != OperationalStatus.Up ||
@@ -125,17 +125,16 @@ public static class PhoneDiscovery
 
                 foreach (var unicast in network.GetIPProperties().UnicastAddresses)
                 {
-                    if (unicast.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    if (unicast.Address.GetAddressBytes().AsSpan().SequenceEqual(bytes)) return true;
+                    if (unicast.Address.AddressFamily == AddressFamily.InterNetwork)
+                        result.Add(unicast.Address.ToString());
                 }
             }
         }
         catch (Exception)
         {
             // Without a network enumeration we choose not to filter.
-            return false;
         }
-        return false;
+        return result;
     }
 
     private static IEnumerable<IPEndPoint> BroadcastTargets()
@@ -143,10 +142,10 @@ public static class PhoneDiscovery
         var result = new List<IPEndPoint>();
         try
         {
-            foreach (var network in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (network.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up ||
-                    network.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                if (network.OperationalStatus != OperationalStatus.Up ||
+                    network.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                 {
                     continue;
                 }

@@ -551,13 +551,20 @@ public final class ScannerActivity extends Activity {
         Image.Plane plane = image.getPlanes()[0];
         ByteBuffer buffer = plane.getBuffer();
         if (buffer == null || width <= 0 || height <= 0) return null;
-        int rowStride = plane.getRowStride();
-        int pixelStride = plane.getPixelStride();
+        return frame(luminancePlane(buffer, plane.getRowStride(), plane.getPixelStride(), width, height),
+                width, height);
+    }
 
+    /**
+     * Copies the luminance plane into a tight width*height byte array. Takes a plain
+     * ByteBuffer instead of an Image so the stride handling is testable on the JVM —
+     * see SelfTest.luminance.
+     */
+    static byte[] luminancePlane(ByteBuffer buffer, int rowStride, int pixelStride, int width, int height) {
         byte[] data = new byte[width * height];
         if (pixelStride == 1 && rowStride == width) {
             buffer.get(data, 0, Math.min(data.length, buffer.remaining()));
-            return frame(data, width, height);
+            return data;
         }
 
         byte[] row = new byte[Math.max(rowStride, 1)];
@@ -569,7 +576,8 @@ public final class ScannerActivity extends Activity {
                     buffer.get(row, 0, width);
                     System.arraycopy(row, 0, data, y * width, width);
                 } else {
-                    int wanted = Math.min(width, (buffer.remaining() - position) / pixelStride);
+                    // remaining() is already limit - position, so do not subtract it again.
+                    int wanted = Math.min(width, buffer.remaining() / pixelStride);
                     for (int x = 0; x < Math.max(0, wanted); x++) {
                         data[y * width + x] = buffer.get(position + x * pixelStride);
                     }
@@ -582,7 +590,7 @@ public final class ScannerActivity extends Activity {
                 }
             }
         }
-        return frame(data, width, height);
+        return data;
     }
 
     private static Frame frame(byte[] data, int width, int height) {
@@ -597,7 +605,7 @@ public final class ScannerActivity extends Activity {
         if (finishing) return;
         finishing = true;
         mainHandler.post(() -> {
-            tone();
+            Ui.tone(this);
             Intent data = new Intent();
             data.putExtra(EXTRA_PAYLOAD, text);
             setResult(RESULT_OK, data);
@@ -634,7 +642,13 @@ public final class ScannerActivity extends Activity {
         if (requestCode != REQUEST_PHOTO) return;
         File file = pendingPhoto;
         pendingPhoto = null;
-        if (resultCode != RESULT_OK || file == null || !file.exists()) return;
+        if (file == null) return;
+        if (resultCode != RESULT_OK || !file.exists()) {
+            // A cancelled capture can still leave the JPEG behind; never let it pile up.
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+            return;
+        }
 
         showStatus(L10n.s("scan.recognizing"), Ui.MUTED);
         new Thread(() -> {
@@ -652,38 +666,28 @@ public final class ScannerActivity extends Activity {
     }
 
     private String decodePhoto(File file) {
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
-
-        int sample = 1;
-        while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) {
-            sample *= 2;
-        }
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = sample;
-
-        Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
-        if (bitmap == null) return null;
-        String text = Qr.decode(bitmap);
-        bitmap.recycle();
-        //noinspection ResultOfMethodCallIgnored
-        file.delete();
-        return text;
-    }
-
-    private void tone() {
         try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                android.os.VibratorManager manager = (android.os.VibratorManager)
-                        getSystemService(VIBRATOR_MANAGER_SERVICE);
-                if (manager != null) manager.getDefaultVibrator().vibrate(30);
-            } else {
-                android.os.Vibrator vibrator = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
-                if (vibrator != null) vibrator.vibrate(30);
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+            int sample = 1;
+            while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) {
+                sample *= 2;
             }
-        } catch (Exception ignored) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+
+            Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+            if (bitmap == null) return null;
+            String text = Qr.decode(bitmap);
+            bitmap.recycle();
+            return text;
+        } finally {
+            // The capture is only ever decoded once; delete it on every exit path.
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
         }
     }
 

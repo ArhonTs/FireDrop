@@ -1,6 +1,9 @@
-# UI smoke test for FireDrop 1.2.6: empty-state layout and persistent favorites.
-param([string]$Exe = "C:\Users\MECHREVO\Desktop\se\dist\FireDrop.exe")
+# UI smoke test for FireDrop 1.2.7: empty-state layout and persistent favorites.
+param([string]$Exe = "")
 
+if ([string]::IsNullOrWhiteSpace($Exe)) {
+    $Exe = Join-Path (Split-Path -Parent $PSScriptRoot) "dist\FireDrop.exe"
+}
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -76,7 +79,7 @@ try {
         throw "Empty state overlaps the search row"
     }
     Write-Host "PASS: empty state is below the search row"
-    Save-Window $proc.Id (Join-Path $PSScriptRoot "release-1.2.6-window.png")
+    Save-Window $proc.Id (Join-Path $PSScriptRoot "release-1.2.7-window.png")
 
     Invoke-Element (Find-ById $win "SendToPhoneButton")
     Start-Sleep -Milliseconds 500
@@ -93,7 +96,7 @@ try {
     if ($saved.Count -ne 1) { throw "Favorite was not persisted" }
     if ($saved[0].PSObject.Properties.Name -contains "pin") { throw "PIN must not be stored in a favorite" }
     Write-Host "PASS: favorite saved without a PIN"
-    Save-Window $proc.Id (Join-Path $PSScriptRoot "release-1.2.6-favorites.png")
+    Save-Window $proc.Id (Join-Path $PSScriptRoot "release-1.2.7-favorites.png")
 
     Invoke-Element (Find-ById $win "CloseSendButton")
     Start-Sleep -Milliseconds 300
@@ -116,6 +119,25 @@ try {
     $remaining = @($settings.favoriteDevices | Where-Object { $_.host -eq "127.0.0.1" -and $_.port -eq 47820 })
     if ($remaining.Count -ne 0) { throw "Favorite was not removed" }
     Write-Host "PASS: favorite removal persisted"
+
+    Invoke-Element (Find-ById $win "CloseSendButton")
+    Start-Sleep -Milliseconds 300
+    Invoke-Element (Find-ById $win "AboutButton")
+    Start-Sleep -Milliseconds 400
+    $updateButton = Find-ById $win "CheckUpdateButton"
+    if ($null -eq $updateButton) { throw "Update button not found" }
+    Invoke-Element $updateButton
+    $updateStatus = Find-ById $win "UpdateStatusText"
+    if ($null -eq $updateStatus) { throw "Update status did not appear" }
+    $latestMarker = -join ([char[]](0x0430,0x043A,0x0442,0x0443,0x0430,0x043B,0x044C,0x043D,0x0430,0x044F,0x0020,0x0432,0x0435,0x0440,0x0441,0x0438,0x044F))
+    $latest = $false
+    for ($i = 0; $i -lt 60 -and -not $latest; $i++) {
+        Start-Sleep -Milliseconds 500
+        $latest = $updateStatus.Current.Name.Contains($latestMarker)
+    }
+    if (-not $latest) { throw "Latest-version state not shown: $($updateStatus.Current.Name)" }
+    Write-Host "PASS: GitHub update check reports the current version"
+    Save-Window $proc.Id (Join-Path $PSScriptRoot "release-1.2.7-about.png")
 } finally {
     if ($null -ne $proc -and -not $proc.HasExited) {
         $proc.CloseMainWindow() | Out-Null

@@ -46,7 +46,6 @@ public sealed class PhoneSender : IDisposable
         public long Sent;
         public volatile int State = FileQueued;
         public volatile string Error = "";
-        public string Location = "";
         public string UploadId = "";
     }
 
@@ -127,7 +126,6 @@ public sealed class PhoneSender : IDisposable
 
     public string Target => DeviceName.Length > 0 ? DeviceName : $"{_host}:{_port}";
     public IReadOnlyList<Item> Items => _items;
-    public IReadOnlyList<string> Folders => _folders;
     public long TotalBytes => _items.Sum(item => Math.Max(0, item.Size));
     public long SentBytes => _items.Sum(item => Math.Max(0, item.Sent));
     public int CompletedCount => _items.Count(item => item.State == FileDone);
@@ -430,7 +428,7 @@ public sealed class PhoneSender : IDisposable
 
             if (item.Size > 0) await UploadChunksAsync(item, Math.Max(1, streams), cancellation);
 
-            item.Location = await CompleteAsync(item, cancellation);
+            await CompleteAsync(item, cancellation);
             item.Sent = item.Size;
             item.State = FileDone;
         }

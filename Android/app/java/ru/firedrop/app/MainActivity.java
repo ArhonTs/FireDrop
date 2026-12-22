@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,7 +21,6 @@ import android.widget.Toast;
 
 public final class MainActivity extends Activity {
     private Prefs prefs;
-    private Ui.Screen screen;
     private TextView receiveChip;
     private TextView receiveButton;
     private TextView deviceValue;
@@ -72,15 +70,24 @@ public final class MainActivity extends Activity {
         String pin = data.getQueryParameter("pin");
         if (host == null) return;
 
-        Intent send = new Intent(this, SendActivity.class);
-        send.putExtra(SendActivity.EXTRA_HOST, host);
-        if (port != null) send.putExtra(SendActivity.EXTRA_PORT, port);
-        if (pin != null) send.putExtra(SendActivity.EXTRA_PIN, pin);
-        startActivity(send);
+        // A deep link can originate from any web page, so never arm a send
+        // without an explicit confirmation.
+        String target = port == null ? host : host + ":" + port;
+        new AlertDialog.Builder(this)
+                .setMessage(String.format(L10n.s("main.deep_link.message"), target))
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    Intent send = new Intent(this, SendActivity.class);
+                    send.putExtra(SendActivity.EXTRA_HOST, host);
+                    if (port != null) send.putExtra(SendActivity.EXTRA_PORT, port);
+                    if (pin != null) send.putExtra(SendActivity.EXTRA_PIN, pin);
+                    startActivity(send);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void build() {
-        screen = Ui.screen(this, "FireDrop", L10n.s("main.subtitle"), null);
+        Ui.Screen screen = Ui.screen(this, "FireDrop", L10n.s("main.subtitle"), null);
         LinearLayout content = screen.content;
 
         content.addView(sendCard());
@@ -366,7 +373,8 @@ public final class MainActivity extends Activity {
         finish();
     }
 
-    private void showFolderInfo() {        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+    private void showFolderInfo() {
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle(L10n.s("main.settings.folder"))
                 .setMessage(L10n.s("main.folder.message"))
                 .setPositiveButton(L10n.s("main.ok"), null)

@@ -52,7 +52,6 @@ final class L10nR {
                     + "Downloads / Download → FireDrop\n\n"
                     + "Nested folders are kept as they were on the sender."},
             {"recv.folder_dialog.ok", "Понятно", "Got it"},
-            {"recv.speed", "%1$.1f МБ/с", "%1$.1f MB/s"},
 
             /* ReceiverServer (HTTP API messages) */
             {"rserver.device.default", "Телефон", "Phone"},

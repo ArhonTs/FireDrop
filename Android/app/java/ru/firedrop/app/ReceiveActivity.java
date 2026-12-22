@@ -18,10 +18,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.List;
-import java.util.Locale;
 
 public final class ReceiveActivity extends Activity {
-    private Ui.Screen screen;
     private TextView pinView;
     private TextView addressView;
     private TextView addressHint;
@@ -63,7 +61,7 @@ public final class ReceiveActivity extends Activity {
     }
 
     private void build() {
-        screen = Ui.screen(this, L10n.s("recv.title"), L10n.s("recv.subtitle"),
+        Ui.Screen screen = Ui.screen(this, L10n.s("recv.title"), L10n.s("recv.subtitle"),
                 L10n.s("recv.back"));
         LinearLayout content = screen.content;
 
@@ -320,19 +318,5 @@ public final class ReceiveActivity extends Activity {
                 .setMessage(L10n.s("recv.folder_dialog.message"))
                 .setPositiveButton(L10n.s("recv.folder_dialog.ok"), null)
                 .show();
-    }
-
-    @Override
-    public void onBackPressed() {
-        super.onBackPressed();
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-    }
-
-    private String formatSpeed(long bytesPerSecond) {
-        return String.format(Locale.US, L10n.s("recv.speed"), bytesPerSecond / 1048576.0);
     }
 }
